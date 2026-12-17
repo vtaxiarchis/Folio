@@ -76,6 +76,20 @@ func pocketPath() -> CGPath {
     return path
 }
 
+// The visible opening lip of the pocket (left-to-right along the top edge).
+func pocketOpeningPath() -> CGPath {
+    let xMin: CGFloat = 252, xMax: CGFloat = 772, xMid: CGFloat = 512
+    let yTop: CGFloat = 524, yDip: CGFloat = 482, rTop: CGFloat = 50
+    let path = CGMutablePath()
+    path.move(to: CGPoint(x: xMin, y: yTop - rTop))
+    path.addArc(tangent1End: CGPoint(x: xMin, y: yTop), tangent2End: CGPoint(x: xMin + rTop, y: yTop), radius: rTop)
+    path.addLine(to: CGPoint(x: xMid - 112, y: yTop))
+    path.addQuadCurve(to: CGPoint(x: xMid + 112, y: yTop), control: CGPoint(x: xMid, y: yDip))
+    path.addLine(to: CGPoint(x: xMax - rTop, y: yTop))
+    path.addArc(tangent1End: CGPoint(x: xMax, y: yTop), tangent2End: CGPoint(x: xMax, y: yTop - rTop), radius: rTop)
+    return path
+}
+
 func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
     let pocket = pocketPath()
     ctx.saveGState()
@@ -89,7 +103,7 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         ctx.setLineJoin(.round)
         ctx.strokePath()
     } else {
-        ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 46, color: rgb(0, 0, 0, 0.55))
+        ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 38, color: rgb(0, 0, 0, 0.42))
         ctx.addPath(pocket); ctx.setFillColor(rgb(0.20, 0.20, 0.24, 1)); ctx.fillPath()
         ctx.restoreGState()
         ctx.saveGState(); ctx.addPath(pocket); ctx.clip()
@@ -98,6 +112,15 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         linear(ctx, [rgb(1, 1, 1, 0.10), rgb(1, 1, 1, 0)], CGPoint(x: 512, y: 508), CGPoint(x: 512, y: 390))
         // subtle bottom shade
         linear(ctx, [rgb(0, 0, 0, 0), rgb(0, 0, 0, 0.22)], CGPoint(x: 512, y: 296), CGPoint(x: 512, y: 160))
+        // soft inner shadow tucked just inside the opening lip
+        let opening = pocketOpeningPath()
+        for (width, alpha) in [(30.0, 0.035), (20.0, 0.055), (12.0, 0.085), (6.0, 0.12)] {
+            ctx.addPath(opening)
+            ctx.setStrokeColor(rgb(0, 0, 0, alpha))
+            ctx.setLineWidth(width)
+            ctx.setLineJoin(.round)
+            ctx.strokePath()
+        }
         ctx.restoreGState()
         // outline
         ctx.addPath(pocket)
