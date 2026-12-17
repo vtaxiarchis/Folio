@@ -52,6 +52,13 @@ private struct UndoFailure: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// Result of replaying a history action: the URLs to select afterwards and the inverse action
+/// that would reverse it (used to move the entry between the undo and redo stacks).
+private struct UndoOutcome {
+    let restored: [URL]
+    let inverse: UndoAction?
+}
+
 private struct RecentFileRecord: Codable {
     var path: String
     var date: Date
@@ -137,10 +144,12 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var freeSpaceText = ""
     @Published private(set) var volumesRevision = 0
 
-    // MARK: - Undo
+    // MARK: - Undo / Redo
 
     @Published private(set) var canUndo = false
     @Published private(set) var undoActionName: String?
+    @Published private(set) var canRedo = false
+    @Published private(set) var redoActionName: String?
 
     // MARK: - Permissions
 
@@ -171,6 +180,7 @@ final class BrowserModel: ObservableObject {
     private var typeSelectBuffer = ""
     private var typeSelectTimestamp = Date.distantPast
     private var undoStack: [UndoEntry] = []
+    private var redoStack: [UndoEntry] = []
     private let maxUndoDepth = 50
     private var recentFileRecords: [RecentFileRecord] = []
 
@@ -1359,7 +1369,7 @@ final class BrowserModel: ObservableObject {
     // MARK: - Undo
 
     /// True whenever an editable text field owns the keyboard (search, inline rename, Go to
-    /// Folder, the Go panel path field, or the info sheet), so ⌘Z/⌘C/⌘X/⌘V/⌘A target text
+    /// Folder, the Go panel path field, or the info sheet), so ⌘Z/⌘⇧Z/⌘C/⌘X/⌘V/⌘A target text
     /// instead of files. Explicit state avoids stale AppKit field-editor responders.
     var isEditingText: Bool {
         renamingURL != nil
@@ -1374,12 +1384,16 @@ final class BrowserModel: ObservableObject {
         if undoStack.count > maxUndoDepth {
             undoStack.removeFirst(undoStack.count - maxUndoDepth)
         }
-        updateUndoState()
+        // Any new file operation invalidates the redo branch.
+        redoStack.removeAll()
+        updateHistoryState()
     }
 
-    private func updateUndoState() {
+    private func updateHistoryState() {
         canUndo = !undoStack.isEmpty
         undoActionName = undoStack.last?.name
+        canRedo = !redoStack.isEmpty
+        redoActionName = redoStack.last?.name
     }
 
     /// Undoes the latest file operation (New Folder, Rename, Duplicate, Move to Trash, Paste,
@@ -1387,35 +1401,69 @@ final class BrowserModel: ObservableObject {
     func undo() {
         guard let entry = undoStack.last else { return }
         do {
-            let restored = try performUndo(entry.action)
+            let outcome = try performUndo(entry.action)
             undoStack.removeLast()
-            updateUndoState()
-
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: currentURL.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                reloadPreservingSelection()
-            } else {
-                navigate(to: homeFolderURL)
+            if let inverse = outcome.inverse {
+                redoStack.append(UndoEntry(name: entry.name, action: inverse))
+                if redoStack.count > maxUndoDepth {
+                    redoStack.removeFirst(redoStack.count - maxUndoDepth)
+                }
             }
-
-            let restoredIDs = Set(restored.map(Self.normalize))
-            let visible = restoredIDs.intersection(Set(displayedItems.map(\.id)))
-            if !visible.isEmpty {
-                selection = visible
-                selectionAnchor = visible.sorted { $0.path < $1.path }.first
-                keyboardScrollTarget = selectionAnchor
-            }
+            updateHistoryState()
+            applyHistoryOutcome(outcome)
         } catch let failure as UndoFailure where failure.keepsEntry {
             // Recoverable (for example permissions): keep the entry so ⌘Z can be retried.
             errorMessage = "Couldn’t undo \(entry.name.lowercased()): \(failure.localizedDescription)"
         } catch {
             undoStack.removeLast()
-            updateUndoState()
+            updateHistoryState()
             errorMessage = "Couldn’t undo \(entry.name.lowercased()): \(error.localizedDescription)"
         }
     }
 
-    private func performUndo(_ action: UndoAction) throws -> [URL] {
+    /// Re-applies the most recently undone file operation (⌘⇧Z). Works for New Folder, Rename,
+    /// Duplicate, Move to Trash, Paste, Cut/Move and drag-and-drop Move/Copy.
+    func redo() {
+        guard let entry = redoStack.last else { return }
+        do {
+            let outcome = try performUndo(entry.action)
+            redoStack.removeLast()
+            if let inverse = outcome.inverse {
+                undoStack.append(UndoEntry(name: entry.name, action: inverse))
+                if undoStack.count > maxUndoDepth {
+                    undoStack.removeFirst(undoStack.count - maxUndoDepth)
+                }
+            }
+            updateHistoryState()
+            applyHistoryOutcome(outcome)
+        } catch let failure as UndoFailure where failure.keepsEntry {
+            // Recoverable (for example permissions): keep the entry so ⌘⇧Z can be retried.
+            errorMessage = "Couldn’t redo \(entry.name.lowercased()): \(failure.localizedDescription)"
+        } catch {
+            redoStack.removeLast()
+            updateHistoryState()
+            errorMessage = "Couldn’t redo \(entry.name.lowercased()): \(error.localizedDescription)"
+        }
+    }
+
+    private func applyHistoryOutcome(_ outcome: UndoOutcome) {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: currentURL.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            reloadPreservingSelection()
+        } else {
+            navigate(to: homeFolderURL)
+        }
+
+        let restoredIDs = Set(outcome.restored.map(Self.normalize))
+        let visible = restoredIDs.intersection(Set(displayedItems.map(\.id)))
+        if !visible.isEmpty {
+            selection = visible
+            selectionAnchor = visible.sorted { $0.path < $1.path }.first
+            keyboardScrollTarget = selectionAnchor
+        }
+    }
+
+    private func performUndo(_ action: UndoAction) throws -> UndoOutcome {
         switch action {
         case .rename(let from, let to):
             guard FileManager.default.fileExists(atPath: to.path) else {
@@ -1433,7 +1481,7 @@ final class BrowserModel: ObservableObject {
                     throw error
                 }
                 renameRecentPaths(from: [to], to: [from])
-                return [from]
+                return UndoOutcome(restored: [from], inverse: .rename(from: to, to: from))
             }
             var destination = from
             if FileManager.default.fileExists(atPath: destination.path) {
@@ -1441,16 +1489,19 @@ final class BrowserModel: ObservableObject {
             }
             try FileManager.default.moveItem(at: to, to: destination)
             renameRecentPaths(from: [to], to: [destination])
-            return [destination]
+            return UndoOutcome(restored: [destination], inverse: .rename(from: to, to: destination))
 
         case .removeCreated(let urls):
             let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
             guard !existing.isEmpty else {
                 throw UndoFailure(message: "the items created by this action are no longer there.")
             }
-            _ = try service.trashWithRecords(existing)
+            let records = try service.trashWithRecords(existing)
             removeRecentPaths(existing)
-            return []
+            return UndoOutcome(
+                restored: [],
+                inverse: records.isEmpty ? nil : .trash(records: records)
+            )
 
         case .trash(let records):
             var restored: [URL] = []
@@ -1461,7 +1512,7 @@ final class BrowserModel: ObservableObject {
                 guard FileManager.default.fileExists(atPath: trashed.path) else {
                     if !FullDiskAccess.isGranted() {
                         throw UndoFailure(
-                            message: "Folio needs Full Disk Access to restore items from the Trash. Enable it from the status bar, then press ⌘Z again.",
+                            message: "Folio needs Full Disk Access to restore items from the Trash. Enable it from the status bar, then try again.",
                             keepsEntry: true
                         )
                     }
@@ -1478,7 +1529,10 @@ final class BrowserModel: ObservableObject {
             for url in restored {
                 recordRecentFile(url, refresh: false)
             }
-            return restored
+            return UndoOutcome(
+                restored: restored,
+                inverse: restored.isEmpty ? nil : .removeCreated(urls: restored)
+            )
 
         case .move(let records):
             var restored: [URL] = []
@@ -1494,8 +1548,16 @@ final class BrowserModel: ObservableObject {
                 try FileManager.default.moveItem(at: record.destination, to: destination)
                 restored.append(destination)
             }
-            renameRecentPaths(from: records.map(\.destination), to: records.map(\.source))
-            return restored
+            if restored.count == records.count {
+                renameRecentPaths(from: records.map(\.destination), to: restored)
+            }
+            let inverseRecords = zip(records, restored).map { record, restoredURL in
+                TransferRecord(source: record.destination, destination: restoredURL)
+            }
+            return UndoOutcome(
+                restored: restored,
+                inverse: inverseRecords.isEmpty ? nil : .move(records: inverseRecords)
+            )
         }
     }
 

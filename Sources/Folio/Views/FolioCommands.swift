@@ -25,6 +25,12 @@ struct FolioCommands: Commands {
         return "Undo"
     }
 
+    private var redoMenuTitle: String {
+        if isEditingText { return "Redo" }
+        if let name = model.redoActionName { return "Redo \(name)" }
+        return "Redo"
+    }
+
     var body: some Commands {
         CommandGroup(after: .appInfo) {
             Button("Full Disk Access…") { model.showPermissionPopup() }
@@ -59,6 +65,21 @@ struct FolioCommands: Commands {
                 }
             }
             .keyboardShortcut("z", modifiers: .command)
+            .disabled(!isEditingText && !model.canUndo)
+
+            Button(redoMenuTitle) {
+                if isEditingText {
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView, let undoManager = textView.undoManager {
+                        undoManager.redo()
+                    } else {
+                        NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                    }
+                } else {
+                    model.redo()
+                }
+            }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!isEditingText && !model.canRedo)
         }
 
         CommandGroup(replacing: .pasteboard) {

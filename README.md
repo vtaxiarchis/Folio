@@ -26,7 +26,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Keyboard-first navigation** — arrows, shift-click ranges, command-click toggling, type-to-search via the search field.
 - **Search** — live recursive file-name search from the current folder (debounced, runs off the main thread).
 - **File operations** — New Folder, inline Rename, Duplicate, Move to Trash, Copy Path, Reveal in Finder, Go to Folder.
-- **Undo (`⌘Z`)** — reverses the latest New Folder, Rename (including case-only renames), Duplicate, Move to Trash (restores from the Trash), Paste/Copy, Cut/Move, or drag-and-drop Move/Copy. The Edit menu shows the action name (`Undo Move`, `Undo Rename`, …). In text fields, `⌘Z` undoes typing instead. Failed undos explain why (e.g. the item is no longer in the Trash).
+- **Undo (`⌘Z`) & Redo (`⌘⇧Z`)** — reverses or re-applies the latest New Folder, Rename (including case-only renames), Duplicate, Move to Trash (restores from / returns to the Trash), Paste/Copy, Cut/Move, or drag-and-drop Move/Copy. The Edit menu shows the action name (`Undo Move`, `Redo Rename`, …), redo is cleared by any new file operation, and the history keeps the last 50 steps in each direction. In text fields, `⌘Z` / `⌘⇧Z` undo and redo typing instead. Failed undos/redos explain why (e.g. the item is no longer in the Trash).
 - **Copy, Cut & Paste** — `⌘C` / `⌘X` / `⌘V` copy or cut selected items and paste them into another folder, with automatic conflict renaming (`name 2.ext`). `⌥⌘V` pastes as a move, and right-clicking a folder offers **Paste Into Folder**. Folio writes file URLs to the system pasteboard, so files copied in Finder can be pasted into Folio and vice versa.
 - **Get Info (⌘I)** — detailed panel with icon, kind, size, path, created/modified dates, owner, group, POSIX permissions, access flags, symlink destination, and for folders a recursive size/file/folder summary computed off the main thread.
 - **Open With & Open in Terminal** — context-menu **Open With ▸** submenu lists the default app and other apps that can open the item; folders can be opened directly in Terminal. Sidebar folders have the same options.
@@ -58,6 +58,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 | Reveal in Finder | `⇧⌘R` |
 | Move to Trash | `⌘⌫` |
 | Undo last file operation / text edit | `⌘Z` |
+| Redo last file operation / text edit | `⌘⇧Z` |
 | Select All | `⌘A` |
 | Type-select | Type a name; repeat a letter to cycle matches |
 | Go to Folder… | `⇧⌘G` |
@@ -149,7 +150,7 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 - No column view or gallery view yet; list and icon views only.
 - No tabs, split panes, or multiple windows.
 - Dropping a multi-selection that mixes movable items with read-only system items can partially complete before reporting an error.
-- No redo yet, and no operation progress or conflict-resolution UI beyond automatic renaming. Undo history is in-memory for the current session (up to 50 operations).
+- No operation progress or conflict-resolution UI beyond automatic renaming. Undo/redo history is in-memory for the current session (up to 50 operations each way).
 - Rubber-band selection works within the visible viewport; it doesn’t auto-scroll yet when dragging past the top or bottom edge of a long list.
 - Search is a recursive name match, not Spotlight-backed content search; results are capped at 300.
 - Categories/tags, custom sidebar editing, column/gallery views, and tabs are not implemented yet.
