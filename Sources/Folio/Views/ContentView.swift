@@ -3,7 +3,7 @@ import SwiftUI
 import FolioCore
 
 struct ContentView: View {
-    @EnvironmentObject private var model: BrowserModel
+    @StateObject private var model = BrowserModel()
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var fileAreaFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -73,6 +73,9 @@ struct ContentView: View {
             DispatchQueue.main.async { fileAreaFocused = true }
             model.promptForPermissionsIfNeeded()
         }
+        .background(WindowAccessor().frame(width: 0, height: 0))
+        .environmentObject(model)
+        .focusedSceneObject(model)
     }
 
     private var errorAlertBinding: Binding<Bool> {

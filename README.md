@@ -13,6 +13,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Modern macOS design** — on macOS 26+ Folio uses Liquid Glass for the breadcrumb path, search field, status bar, empty-state tiles, popups and buttons (`glassEffect`, `.buttonStyle(.glass)` / `.glassProminent`); on macOS 14–15 it falls back to matching materials, gradients and shadows. Selections use tinted continuous-corner highlights with subtle borders and shadows, over a soft accent-tinted backdrop.
 - **Browse the real file system** — Home, Desktop, Documents, Downloads, Applications, Pictures, Music, Movies, iCloud Drive (when present) and mounted external volumes.
 - **Complete Applications view** — the sidebar’s Applications shortcut opens `/Applications` and merges in `/System/Applications` (and their `Utilities` folders), so every installed app appears like in Finder. System apps are protected from rename/duplicate/trash and searching while in Applications includes them too.
+- **Tabs & multiple windows** — native macOS window tabs and multiple windows. **New Window** (`⌘N`) opens an independent window, **New Tab** (`⌘T`) opens a tab in the active window’s tab group, the native tab bar includes the **+** button, and the system **Show Previous/Next Tab** commands (`⌃⇥` / `⌃⇧⇥`) cycle through tabs. Every tab/window has its own folder, history, selection, search and undo/redo history; shared preferences (view mode, sorting, hidden files) persist across windows.
 - **List and icon views** (`⌘1` / `⌘2`) with Finder icons and Quick Look thumbnails.
 - **Sidebar favorites & locations** — Recents, Home, iCloud Drive, Desktop, Documents, Downloads, Applications, Pictures, Music, Movies, the boot volume, mounted external drives, and **Trash** at the bottom of Locations. Clickable breadcrumb path, back/forward history, and “Enclosing Folder”.
 - **Trash** — browse `~/.Trash` from the sidebar with a dedicated “Trash” title, breadcrumb, and empty state. Quick Look, Get Info, rename, copy, drag items out to restore them; drop files onto Trash in the sidebar (or into the Trash view) to move them to the Trash, with undo support. New Folder and Paste are disabled inside the Trash.
@@ -45,6 +46,9 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 
 | Action | Shortcut |
 |---|---|
+| New Window | `⌘N` |
+| New Tab | `⌘T` |
+| Show Previous / Next Tab | `⌃⇥` / `⌃⇧⇥` |
 | Back / Forward | `⌘[` / `⌘]` |
 | Enclosing folder | `⌘↑` |
 | Open selection | `⌘O` or `⌘↓` (or double-click) |
@@ -149,7 +153,7 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 ## Known limitations & roadmap
 
 - No column view or gallery view yet; list and icon views only.
-- No tabs, split panes, or multiple windows.
+- No split panes yet (tabs and multiple windows are supported).
 - Dropping a multi-selection that mixes movable items with read-only system items can partially complete before reporting an error.
 - No operation progress or conflict-resolution UI beyond automatic renaming. Undo/redo history is in-memory for the current session (up to 50 operations each way).
 - Rubber-band selection works within the visible viewport; it doesn’t auto-scroll yet when dragging past the top or bottom edge of a long list.
