@@ -129,9 +129,10 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         ctx.setLineJoin(.round)
         ctx.strokePath()
         // small minimal embossed label bar
-        ctx.addPath(rrect(CGRect(x: 452, y: 230, width: 120, height: 15), 7.5))
-        ctx.setFillColor(rgb(1, 1, 1, 0.16))
-        ctx.fillPath()
+        let labelBar = rrect(CGRect(x: 452, y: 230, width: 120, height: 15), 7.5)
+        ctx.saveGState(); ctx.addPath(labelBar); ctx.clip()
+        linear(ctx, [rgb(0.55, 0.80, 1.00, 1), rgb(0.10, 0.44, 0.95, 1)], CGPoint(x: 452, y: 237.5), CGPoint(x: 572, y: 237.5))
+        ctx.restoreGState()
     }
 }
 
@@ -249,9 +250,9 @@ func drawStaggered(_ ctx: CGContext) {
     // folded flap
     let flap = CGMutablePath()
     flap.move(to: CGPoint(x: x1 - fold, y: y1)); flap.addLine(to: CGPoint(x: x1, y: y1 - fold)); flap.addLine(to: CGPoint(x: x1 - fold, y: y1 - fold)); flap.closeSubpath()
-    ctx.saveGState(); ctx.setShadow(offset: CGSize(width: 0, height: -5), blur: 10, color: rgb(0, 0, 0, 0.28)); ctx.addPath(flap); ctx.setFillColor(rgb(0.62, 0.63, 0.66, 1)); ctx.fillPath(); ctx.restoreGState()
+    ctx.saveGState(); ctx.setShadow(offset: CGSize(width: 0, height: -5), blur: 10, color: rgb(0.02, 0.25, 0.65, 0.35)); ctx.addPath(flap); ctx.setFillColor(rgb(0.22, 0.55, 0.98, 1)); ctx.fillPath(); ctx.restoreGState()
     ctx.saveGState(); ctx.addPath(flap); ctx.clip()
-    linear(ctx, [rgb(0.78, 0.785, 0.81, 1), rgb(0.50, 0.51, 0.55, 1)], CGPoint(x: x1 - fold, y: y1 - fold), CGPoint(x: x1, y: y1 - fold))
+    linear(ctx, [rgb(0.58, 0.81, 1.00, 1), rgb(0.10, 0.44, 0.95, 1)], CGPoint(x: x1 - fold, y: y1 - fold), CGPoint(x: x1, y: y1 - fold))
     ctx.restoreGState()
 
     drawPocket(ctx, outlineOnly: false)
