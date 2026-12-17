@@ -243,8 +243,8 @@ func drawStaggered(_ ctx: CGContext) {
     linear(ctx, [rgb(0.98, 0.98, 0.99, 1), rgb(0.87, 0.875, 0.895, 1), rgb(0.74, 0.745, 0.77, 1)], CGPoint(x: 512, y: y1), CGPoint(x: 512, y: y0))
     ctx.restoreGState()
     bars(ctx, clip: cPath, bars: [
-        (CGRect(x: 428, y: 562, width: 168, height: 18), rgb(0.20, 0.20, 0.22, 0.15)),
-        (CGRect(x: 450, y: 522, width: 124, height: 18), rgb(0.20, 0.20, 0.22, 0.12)),
+        (CGRect(x: 428, y: 582, width: 168, height: 18), rgb(0.20, 0.20, 0.22, 0.15)),
+        (CGRect(x: 450, y: 542, width: 124, height: 18), rgb(0.20, 0.20, 0.22, 0.12)),
     ])
     // folded flap
     let flap = CGMutablePath()
