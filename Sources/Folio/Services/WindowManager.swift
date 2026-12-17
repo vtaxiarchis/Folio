@@ -1,49 +1,64 @@
 import AppKit
 import SwiftUI
 
-/// Coordinates native macOS window tabbing for Folio's SwiftUI windows.
+/// Coordinates native macOS window tabbing for Folio's browser windows.
 ///
 /// Every window/tab owns its own `BrowserModel`, so navigation, history, selection and search
-/// are independent. New tabs are created as SwiftUI windows and immediately merged into the
-/// key window's native tab group.
+/// are independent.
 @MainActor
 final class WindowManager {
     static let shared = WindowManager()
 
     private let windows = NSHashTable<NSWindow>.weakObjects()
-    private weak var pendingTabTarget: NSWindow?
 
     private init() {}
 
-    /// Marks the active browser window as the tab group target for the next SwiftUI window
-    /// that appears. Falls back to the main window when a sheet currently owns key status.
-    func prepareNewTab() {
-        if let key = NSApp.keyWindow, windows.contains(key) {
-            pendingTabTarget = key
-        } else if let main = NSApp.mainWindow, windows.contains(main) {
-            pendingTabTarget = main
-        } else {
-            pendingTabTarget = windows.allObjects.first { $0.isVisible }
-        }
-    }
-
-    /// Called when a SwiftUI window hosting `ContentView` attaches to its `NSWindow`.
+    /// Called when a browser window hosting `ContentView` attaches to its `NSWindow`.
     func register(_ window: NSWindow) {
         window.tabbingIdentifier = "Folio"
-
         if !windows.contains(window) {
             windows.add(window)
         }
-
-        if let target = pendingTabTarget {
-            pendingTabTarget = nil
-            if target !== window, windows.contains(target), target.isVisible || target.tabGroup != nil {
-                target.addTabbedWindow(window, ordered: .above)
-                window.makeKeyAndOrderFront(nil)
-            }
-        }
     }
 
+    private var activeBrowserWindow: NSWindow? {
+        if let key = NSApp.keyWindow, windows.contains(key) {
+            return key
+        }
+        if let main = NSApp.mainWindow, windows.contains(main) {
+            return main
+        }
+        return windows.allObjects.first { $0.isVisible }
+    }
+
+    /// Creates a new browser window and merges it directly into the active window's native tab
+    /// group. Building the window ourselves (instead of opening a separate SwiftUI window and
+    /// merging it) avoids the frame flash/jitter from the temporary cascade window.
+    @discardableResult
+    func openNewTab() -> Bool {
+        guard let target = activeBrowserWindow else { return false }
+
+        let root = ContentView()
+            .frame(minWidth: 860, idealWidth: 1120, minHeight: 500, idealHeight: 700)
+        let hostingController = NSHostingController(rootView: root)
+        let frame = target.frame
+
+        let window = NSWindow(
+            contentRect: frame,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentViewController = hostingController
+        window.tabbingIdentifier = "Folio"
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.setFrame(frame, display: false)
+
+        target.addTabbedWindow(window, ordered: .above)
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
 }
 
 /// Invisible helper that reports the hosting `NSWindow` once SwiftUI attaches the view.
@@ -68,9 +83,6 @@ final class WindowObservingView: NSView {
     func reportWindowIfNeeded() {
         guard let window, reportedWindow !== window else { return }
         reportedWindow = window
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window else { return }
-            WindowManager.shared.register(window)
-        }
+        WindowManager.shared.register(window)
     }
 }

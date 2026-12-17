@@ -45,8 +45,7 @@ struct FolioCommands: Commands {
             .keyboardShortcut("n", modifiers: .command)
 
             Button("New Tab") {
-                WindowManager.shared.prepareNewTab()
-                openWindow(id: "main")
+                WindowManager.shared.openNewTab()
             }
             .keyboardShortcut("t", modifiers: .command)
 
