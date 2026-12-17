@@ -7,7 +7,7 @@ struct FileAreaContextMenu: View {
     @EnvironmentObject private var model: BrowserModel
 
     var body: some View {
-        let canPaste = model.hasPasteableItems && !model.isRecentsActive && !model.currentURL.path.hasPrefix("/System/")
+        let canPaste = model.hasPasteableItems && !model.isRecentsActive && !model.isTrashActive && !model.currentURL.path.hasPrefix("/System/")
 
         if !model.isRecentsActive {
             Button("New Folder") {
@@ -141,7 +141,8 @@ struct SidebarLocationContextMenu: View {
 
     var body: some View {
         let isRecentsLocation = BrowserModel.isRecents(location.url)
-        let canPaste = model.hasPasteableItems && !isRecentsLocation && !location.url.path.hasPrefix("/System/")
+        let isTrashLocation = BrowserModel.isTrash(location.url)
+        let canPaste = model.hasPasteableItems && !isRecentsLocation && !isTrashLocation && !location.url.path.hasPrefix("/System/")
 
         if isRecentsLocation {
             Button("Open") {
@@ -169,7 +170,7 @@ struct SidebarLocationContextMenu: View {
                 }
             }
             Divider()
-            if model.hasPasteableItems {
+            if model.hasPasteableItems && !isTrashLocation {
                 Button("Paste Into Folder") {
                     model.paste(into: location.url)
                 }

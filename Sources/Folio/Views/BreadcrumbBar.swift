@@ -98,6 +98,9 @@ struct BreadcrumbBar: View {
         if model.isRecentsActive {
             return [BreadcrumbItem(title: "Recents", url: BrowserModel.recentsURL)]
         }
+        if model.isTrashActive {
+            return [BreadcrumbItem(title: "Trash", url: BrowserModel.trashURL)]
+        }
         let path = model.currentURL.path
         let root = URL(fileURLWithPath: "/")
         if path == "/" {

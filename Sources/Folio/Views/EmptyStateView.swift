@@ -9,6 +9,7 @@ struct EmptyStateView: View {
     private var emptySymbol: String {
         if model.isSearchActive { return "magnifyingglass" }
         if model.isRecentsActive { return "clock" }
+        if model.isTrashActive { return "trash" }
         return "folder"
     }
 
@@ -56,6 +57,13 @@ struct EmptyStateView: View {
                 .folioProminentButton()
                 .controlSize(.large)
                 .padding(.top, 8)
+            } else if model.isTrashActive {
+                Text("Trash is Empty")
+                    .font(.system(size: 17, weight: .semibold))
+                Text("Items you move to the Trash will appear here.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             } else {
                 Text("This folder is empty")
                     .font(.system(size: 17, weight: .semibold))

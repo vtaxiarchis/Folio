@@ -74,6 +74,16 @@ final class BrowserModel: ObservableObject {
         URL(fileURLWithPath: url.path).standardizedFileURL.path == recentsPath
     }
 
+    /// The user's Trash folder (`~/.Trash`), shown as a sidebar location.
+    static let trashURL: URL = URL(
+        fileURLWithPath: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".Trash", isDirectory: true).path
+    ).standardizedFileURL
+
+    static func isTrash(_ url: URL) -> Bool {
+        URL(fileURLWithPath: url.path).standardizedFileURL.path == trashURL.path
+    }
+
     private let service = FileSystemService()
     private let defaults = UserDefaults.standard
 
@@ -252,6 +262,10 @@ final class BrowserModel: ObservableObject {
         Self.isRecents(currentURL)
     }
 
+    var isTrashActive: Bool {
+        Self.isTrash(currentURL)
+    }
+
     var hasRecentFiles: Bool {
         !recentFileRecords.isEmpty
     }
@@ -272,11 +286,12 @@ final class BrowserModel: ObservableObject {
 
     /// Whether a new folder can be created in the currently displayed location.
     var canCreateFolderInCurrentLocation: Bool {
-        !isSearchActive && !isRecentsActive && !currentURL.path.hasPrefix("/System/")
+        !isSearchActive && !isRecentsActive && !isTrashActive && !currentURL.path.hasPrefix("/System/")
     }
 
     var windowTitle: String {
         if isRecentsActive { return "Recents" }
+        if isTrashActive { return "Trash" }
         return FileManager.default.displayName(atPath: currentURL.path)
     }
 
@@ -426,7 +441,7 @@ final class BrowserModel: ObservableObject {
 
     private func recordRecentFolder(_ url: URL) {
         let normalized = Self.normalize(url)
-        guard !Self.isRecents(normalized) else { return }
+        guard !Self.isRecents(normalized), !Self.isTrash(normalized) else { return }
         var updated = recentFolders.filter { $0.path != normalized.path }
         updated.insert(normalized, at: 0)
         if updated.count > 10 {
@@ -906,6 +921,10 @@ final class BrowserModel: ObservableObject {
             errorMessage = "Folio can’t create folders in “\(windowTitle)” because it’s a read-only system location."
             return
         }
+        if isTrashActive {
+            errorMessage = "Folders can’t be created in the Trash."
+            return
+        }
         do {
             let url = Self.normalize(try service.createFolder(in: currentURL))
             registerUndo("New Folder", .removeCreated(urls: [url]))
@@ -983,6 +1002,10 @@ final class BrowserModel: ObservableObject {
     func trash(_ items: [FileItem]? = nil) {
         let targets = items ?? selectedItems()
         guard !targets.isEmpty else { return }
+        if isTrashActive {
+            errorMessage = "Items in the Trash can’t be moved to the Trash again."
+            return
+        }
         if let blocked = targets.first(where: { !canModify($0) }) {
             errorMessage = "“\(blocked.name)” is part of macOS and can’t be moved to the Trash."
             return
@@ -1174,6 +1197,25 @@ final class BrowserModel: ObservableObject {
             errorMessage = "Choose a folder before dropping items. Recents is a smart view, not a folder."
             return
         }
+        if Self.isTrash(target) {
+            if copy {
+                errorMessage = "Items can’t be copied into the Trash."
+                return
+            }
+            let candidates = sources.filter { !Self.isTrash($0.deletingLastPathComponent()) }
+            guard !candidates.isEmpty else { return }
+            do {
+                let records = try service.trashWithRecords(candidates)
+                if !records.isEmpty {
+                    registerUndo("Move to Trash", .trash(records: records))
+                    removeRecentPaths(records.map(\.original))
+                }
+                reloadPreservingSelection()
+            } catch {
+                errorMessage = friendlyMessage(for: error, url: candidates[0])
+            }
+            return
+        }
         do {
             let records = try service.transferWithRecords(sources, into: target, copy: copy)
             if !records.isEmpty {
@@ -1248,6 +1290,10 @@ final class BrowserModel: ObservableObject {
         let targetDirectory = Self.normalize(destination ?? currentURL)
         if Self.isRecents(targetDirectory) {
             errorMessage = "Choose a folder before pasting items. Recents is a smart view, not a folder."
+            return
+        }
+        if Self.isTrash(targetDirectory) {
+            errorMessage = "Items can’t be pasted into the Trash."
             return
         }
         if targetDirectory.path.hasPrefix("/System/") {

@@ -132,6 +132,15 @@ struct SidebarView: View {
                 )
             }
         }
+
+        list.append(
+            SidebarLocation(
+                id: "trash",
+                title: "Trash",
+                url: BrowserModel.trashURL,
+                symbol: "trash"
+            )
+        )
         return list
     }
 }
