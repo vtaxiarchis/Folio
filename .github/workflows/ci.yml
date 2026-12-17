@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly check so toolchain / runner image changes are caught early.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version
+
+      - name: Cache SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+
+      - name: Build package
+        run: swift build
+
+      - name: Run checks
+        run: swift run FolioCoreTests
+
+      - name: Build app bundle
+        run: ./scripts/build-app.sh release
+
+      - name: Verify app bundle
+        run: |
+          test -x build/Folio.app/Contents/MacOS/Folio
+          test -f build/Folio.app/Contents/Info.plist
+          test -f build/Folio.app/Contents/Resources/AppIcon.icns
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Folio.app/Contents/Info.plist
+          codesign --verify --deep --strict build/Folio.app || true
+
+      - name: Package app artifact
+        run: ditto -c -k --keepParent build/Folio.app Folio-macOS.zip
+
+      - name: Upload app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Folio-macOS
+          path: Folio-macOS.zip
+          retention-days: 7
+          if-no-files-found: error
+
+  icon-generator:
+    name: Icon Generator
+    runs-on: macos-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Regenerate icon and validate iconset
+        run: |
+          ./scripts/make-icon.sh
+          TMP_DIR="$(mktemp -d)"
+          iconutil -c iconset Resources/AppIcon.icns -o "$TMP_DIR/AppIcon.iconset"
+          COUNT="$(find "$TMP_DIR/AppIcon.iconset" -type f -name '*.png' | wc -l | tr -d ' ')"
+          echo "Iconset contains $COUNT sizes"
+          test "$COUNT" -eq 10
+          test -s Resources/AppIcon.icns

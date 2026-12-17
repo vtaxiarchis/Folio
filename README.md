@@ -1,5 +1,7 @@
 # Folio
 
+[![CI](https://github.com/vtaxiarchis/Folio/actions/workflows/ci.yml/badge.svg)](https://github.com/vtaxiarchis/Folio/actions/workflows/ci.yml)
+
 A modern, native macOS file browser — an early vertical slice of a “better Finder” built with Swift, SwiftUI and AppKit.
 
 ![Folio list view](docs/screenshot-list.png)

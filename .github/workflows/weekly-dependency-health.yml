@@ -1,0 +1,86 @@
+name: Weekly Dependency Health
+
+on:
+  schedule:
+    # Every Monday at 07:00 UTC, after Dependabot's weekly run.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  dependency-health:
+    name: Update, Build & Test
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version
+
+      - name: Show dependencies
+        run: swift package show-dependencies
+
+      - name: Resolve and update packages
+        run: |
+          swift package resolve
+          swift package update
+
+      - name: Build
+        run: swift build
+
+      - name: Run checks
+        run: swift run FolioCoreTests
+
+      - name: Build app bundle
+        run: ./scripts/build-app.sh release
+
+      - name: Detect dependency changes
+        id: dependency_diff
+        run: |
+          if [ -f Package.resolved ] && ! git diff --quiet -- Package.resolved; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff -- Package.resolved > dependency-updates.diff
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open issue for available dependency updates
+        if: steps.dependency_diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Dependency updates available (weekly check)"
+          EXISTING="$(gh issue list --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')"
+          if [ -z "$EXISTING" ]; then
+            {
+              echo "The weekly dependency health check updated Package.resolved to newer compatible versions and all checks passed."
+              echo
+              echo "Diff:"
+              echo '```diff'
+              cat dependency-updates.diff
+              echo '```'
+              echo
+              echo "Run \`swift package update\` locally and open a PR with the refreshed Package.resolved."
+            } > issue-body.md
+            gh issue create --title "$TITLE" --body-file issue-body.md
+          fi
+
+      - name: Open issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Weekly dependency health check failed"
+          EXISTING="$(gh issue list --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')"
+          if [ -z "$EXISTING" ]; then
+            gh issue create --title "$TITLE" --body "The scheduled dependency health check failed. See the workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
