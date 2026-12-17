@@ -124,8 +124,8 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         ctx.restoreGState()
         // outline
         ctx.addPath(pocket)
-        ctx.setStrokeColor(rgb(0.92, 0.92, 0.94, 0.58))
-        ctx.setLineWidth(5)
+        ctx.setStrokeColor(rgb(0.92, 0.92, 0.94, 0.62))
+        ctx.setLineWidth(6)
         ctx.setLineJoin(.round)
         ctx.strokePath()
         // small minimal embossed label bar
@@ -230,7 +230,7 @@ func drawStaggered(_ ctx: CGContext) {
             ])
         }
     }
-    upright(a, radius: 38, grad: [rgb(0.63, 0.63, 0.68, 1), rgb(0.46, 0.46, 0.51, 1), rgb(0.32, 0.32, 0.37, 1)], shadow: 0.36, outline: rgb(1, 1, 1, 0.14), bar: nil)
+    upright(a, radius: 38, grad: [rgb(0.56, 0.56, 0.61, 1), rgb(0.41, 0.41, 0.46, 1), rgb(0.28, 0.28, 0.33, 1)], shadow: 0.36, outline: rgb(1, 1, 1, 0.14), bar: nil)
     upright(b, radius: 38, grad: [rgb(0.78, 0.78, 0.82, 1), rgb(0.60, 0.60, 0.65, 1), rgb(0.44, 0.44, 0.49, 1)], shadow: 0.36, outline: rgb(1, 1, 1, 0.16), bar: nil)
     // Front center sheet with folded top-right corner
     let x0: CGFloat = 370, x1: CGFloat = 654, y0: CGFloat = 356, y1: CGFloat = 782, fold: CGFloat = 88
