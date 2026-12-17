@@ -169,8 +169,8 @@ private struct SidebarRow: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 3)
-                .padding(.leading, 10)
-                .padding(.trailing, location.isEjectable ? 2 : 10)
+                .padding(.leading, 6)
+                .padding(.trailing, location.isEjectable ? 2 : 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -213,7 +213,7 @@ private struct SidebarRow: View {
         .contextMenu {
             SidebarLocationContextMenu(location: location, open: action)
         }
-        .listRowInsets(EdgeInsets(top: 1, leading: 7, bottom: 1, trailing: 7))
+        .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2))
         .listRowSeparator(.hidden)
     }
 
