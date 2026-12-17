@@ -114,7 +114,7 @@ struct FileIconCell: View {
                 .frame(width: 100)
             } else {
                 Text(item.name)
-                    .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
+                    .font(.system(size: 12.5, weight: .regular))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .truncationMode(.middle)

@@ -154,7 +154,7 @@ private struct SidebarRow: View {
                         .foregroundStyle(isSelected ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.accentColor))
                         .frame(width: 19)
                     Text(location.title)
-                        .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                        .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(isSelected ? Color.white : Color.primary)
                         .lineLimit(1)
                     Spacer(minLength: 0)

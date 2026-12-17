@@ -49,7 +49,7 @@ struct FileRowView: View {
                 } else {
                     HStack(spacing: 6) {
                         Text(item.name)
-                            .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                            .font(.system(size: 13, weight: .regular))
                             .foregroundStyle(item.isHidden ? Color.secondary : Color.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
