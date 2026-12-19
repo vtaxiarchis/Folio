@@ -88,37 +88,49 @@ struct ColumnView: View {
         )
     }
 
+    private static let horizontalScrollbarReserve: CGFloat = 14
+
     var body: some View {
         GeometryReader { geometry in
+            let hasHorizontalOverflow = (CGFloat(loader.columns.count + 1) * ColumnLayout.width) > geometry.size.width
+            let scrollbarReserve = hasHorizontalOverflow ? Self.horizontalScrollbarReserve : 0
             ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: true) {
-                    HStack(spacing: 0) {
-                        ForEach(loader.columns) { snapshot in
-                            AncestorColumnPane(
-                                snapshot: snapshot,
-                                pathChildURL: pathChildURL(for: snapshot.url),
-                                onActivate: { item in
-                                    activate(item, from: snapshot)
-                                },
-                                onFocus: focusFileArea
-                            )
-                            .frame(width: ColumnLayout.width, height: geometry.size.height, alignment: .topLeading)
-                            .id(snapshot.url)
-                        }
+                VStack(spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        HStack(spacing: 0) {
+                            ForEach(loader.columns) { snapshot in
+                                AncestorColumnPane(
+                                    snapshot: snapshot,
+                                    pathChildURL: pathChildURL(for: snapshot.url),
+                                    onActivate: { item in
+                                        activate(item, from: snapshot)
+                                    },
+                                    onFocus: focusFileArea
+                                )
+                                .frame(width: ColumnLayout.width, height: geometry.size.height - scrollbarReserve, alignment: .topLeading)
+                                .id(snapshot.url)
+                            }
 
-                        ActiveColumnPane(
-                            model: model,
-                            onFocus: focusFileArea,
-                            onOpen: openActive
-                        )
-                            .frame(
-                                width: activeColumnWidth(availableWidth: geometry.size.width),
-                                height: geometry.size.height,
-                                alignment: .topLeading
+                            ActiveColumnPane(
+                                model: model,
+                                onFocus: focusFileArea,
+                                onOpen: openActive
                             )
-                            .id(model.currentURL)
+                                .frame(
+                                    width: activeColumnWidth(availableWidth: geometry.size.width),
+                                    height: geometry.size.height - scrollbarReserve,
+                                    alignment: .topLeading
+                                )
+                                .id(model.currentURL)
+                        }
+                        .frame(minWidth: geometry.size.width, alignment: .topLeading)
                     }
-                    .frame(minWidth: geometry.size.width, alignment: .topLeading)
+                    .scrollIndicators(.visible)
+                    .frame(height: geometry.size.height - scrollbarReserve)
+
+                    // Clear strip so the horizontal scrollbar sits clearly above the status bar.
+                    Color.clear
+                        .frame(height: scrollbarReserve)
                 }
                 .onAppear {
                     scrollToActive(proxy, animated: false)

@@ -138,13 +138,14 @@ struct ContentView: View {
             Picker("View", selection: $model.viewMode) {
                 ForEach(ViewMode.allCases) { mode in
                     Image(systemName: mode.symbol)
-                        .help(mode.title)
+                        .accessibilityLabel(mode.title)
                         .tag(mode)
                 }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 112)
+            .fixedSize()
+            .padding(.trailing, 4)
             .help("View mode (⌘1 / ⌘2 / ⌘3)")
 
             Menu {
