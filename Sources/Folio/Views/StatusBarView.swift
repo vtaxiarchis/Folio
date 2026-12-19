@@ -15,28 +15,35 @@ struct StatusBarView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            if !model.hasFullDiskAccess {
-                Button {
-                    model.showPermissionPopup()
-                } label: {
-                    Label("Enable Full Disk Access…", systemImage: "lock.open")
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule(style: .continuous)
-                                .fill(Color.accentColor.opacity(0.14))
-                        )
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 0.75)
-                        )
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .help("Grant Full Disk Access so Folio can browse every folder without per-folder prompts")
+            // Always show the permission state: an action pill when access is missing and a
+            // green status pill when Full Disk Access is granted (clicking shows the details).
+            Button {
+                model.showPermissionPopup()
+            } label: {
+                Label(
+                    model.hasFullDiskAccess ? "Full Disk Access On" : "Enable Full Disk Access…",
+                    systemImage: model.hasFullDiskAccess ? "checkmark.shield.fill" : "lock.open"
+                )
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(permissionTint.opacity(0.14))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(permissionTint.opacity(0.28), lineWidth: 0.75)
+                )
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(permissionTint)
+            .help(
+                model.hasFullDiskAccess
+                    ? "Full Disk Access is enabled — Folio can browse every folder without per-folder prompts"
+                    : "Grant Full Disk Access so Folio can browse every folder without per-folder prompts"
+            )
             if model.showHidden {
                 Label("Hidden files shown", systemImage: "eye")
                     .font(.system(size: 11))
@@ -59,12 +66,14 @@ struct StatusBarView: View {
             }
             Divider()
             Toggle("Show Hidden Files", isOn: $model.showHidden)
-            if !model.hasFullDiskAccess {
-                Divider()
-                Button("Enable Full Disk Access…") {
-                    model.showPermissionPopup()
-                }
+            Divider()
+            Button(model.hasFullDiskAccess ? "Full Disk Access: On…" : "Enable Full Disk Access…") {
+                model.showPermissionPopup()
             }
         }
+    }
+
+    private var permissionTint: Color {
+        model.hasFullDiskAccess ? .green : .accentColor
     }
 }
