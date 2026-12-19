@@ -21,8 +21,13 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
     cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
-# Ad-hoc signature keeps macOS permission prompts stable across rebuilds.
-codesign --force --sign - --timestamp=none "$APP" >/dev/null 2>&1 || \
+# Ad-hoc signature with a stable designated requirement (bundle identifier only).
+# Without an explicit requirement, ad-hoc signed apps get a cdhash-only designated
+# requirement, so every rebuild invalidates macOS Full Disk Access / TCC grants.
+# With this requirement the TCC grant persists across rebuilds.
+codesign --force --sign - --timestamp=none \
+    --identifier dev.folio.Folio \
+    --requirements '=designated => identifier "dev.folio.Folio"' "$APP" >/dev/null 2>&1 || \
     echo "warning: ad-hoc codesign failed (the app will still run)"
 
 echo "$APP"

@@ -120,7 +120,7 @@ To reset Folio’s saved view state, last folder and “already asked” flag:
 defaults delete dev.folio.Folio
 ```
 
-> **Note on ad-hoc signing:** each rebuild changes the app’s ad-hoc code signature, and macOS may treat it as a different app for privacy permissions. If Full Disk Access stops applying after a rebuild, toggle Folio off and on again in System Settings (or sign with a stable Developer ID certificate for persistent grants).
+> **Note on code signing:** Folio is ad-hoc signed with a stable designated requirement (`identifier "dev.folio.Folio"`), so a Full Disk Access grant survives rebuilds once granted. Builds created before this requirement was added could have a cdhash-only TCC grant; if Full Disk Access stops applying, toggle Folio off and on once in System Settings → Privacy & Security → Full Disk Access and relaunch. Distribution builds should use a Developer ID certificate and notarization.
 
 ## Project layout
 
