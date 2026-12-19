@@ -164,6 +164,11 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var canRedo = false
     @Published private(set) var redoActionName: String?
 
+    // MARK: - Transfer conflicts & progress
+
+    @Published var conflictRequest: TransferConflictRequest?
+    @Published private(set) var operationProgress: OperationProgressState?
+
     // MARK: - Permissions
 
     @Published private(set) var hasFullDiskAccess: Bool = FullDiskAccess.isGranted()
@@ -195,6 +200,9 @@ final class BrowserModel: ObservableObject {
     private var undoStack: [UndoEntry] = []
     private var redoStack: [UndoEntry] = []
     private let maxUndoDepth = 50
+    private var conflictResolutionContinuation: CheckedContinuation<ConflictResolution, Never>?
+    private var defaultConflictDecision: ConflictDecision?
+    private var operationTask: Task<Void, Never>?
     private var recentFileRecords: [RecentFileRecord] = []
 
     private enum Keys {
@@ -983,22 +991,22 @@ final class BrowserModel: ObservableObject {
             errorMessage = "“\(blocked.name)” is part of macOS and can’t be duplicated."
             return
         }
-        var createdURLs: [URL] = []
-        for item in targets {
-            do {
-                createdURLs.append(Self.normalize(try service.duplicate(item.url)))
-            } catch {
-                errorMessage = friendlyMessage(for: error, url: item.url)
+        guard canStartFileOperation() else { return }
+        let urls = targets.map(\.url)
+        operationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let createdURLs = await self.runDuplicate(urls: urls)
+            if !createdURLs.isEmpty {
+                self.registerUndo("Duplicate", .removeCreated(urls: createdURLs))
             }
-        }
-        guard !createdURLs.isEmpty else { return }
-        registerUndo("Duplicate", .removeCreated(urls: createdURLs))
-        reloadPreservingSelection()
-        let visibleCreated = Set(createdURLs).intersection(Set(displayedItems.map(\.id)))
-        if !visibleCreated.isEmpty {
-            selection = visibleCreated
-            selectionAnchor = visibleCreated.sorted { $0.path < $1.path }.first
-            keyboardScrollTarget = selectionAnchor
+            self.reloadPreservingSelection()
+            let visibleCreated = Set(createdURLs).intersection(Set(self.displayedItems.map(\.id)))
+            if !visibleCreated.isEmpty {
+                self.selection = visibleCreated
+                self.selectionAnchor = visibleCreated.sorted { $0.path < $1.path }.first
+                self.keyboardScrollTarget = self.selectionAnchor
+            }
+            self.finishOperation()
         }
     }
 
@@ -1013,16 +1021,21 @@ final class BrowserModel: ObservableObject {
             errorMessage = "“\(blocked.name)” is part of macOS and can’t be moved to the Trash."
             return
         }
+        guard canStartFileOperation() else { return }
         renamingURL = nil
-        do {
-            let records = try service.trashWithRecords(targets.map(\.url))
-            registerUndo("Move to Trash", .trash(records: records))
-            removeRecentPaths(records.map(\.original))
-            selection.subtract(Set(targets.map(\.id)))
-            selectionAnchor = selection.first
-            reloadPreservingSelection()
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: targets[0].url)
+        let urls = targets.map(\.url)
+        let ids = Set(targets.map(\.id))
+        operationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let records = await self.runTrash(urls: urls)
+            if !records.isEmpty {
+                self.registerUndo("Move to Trash", .trash(records: records))
+                self.removeRecentPaths(records.map(\.original))
+            }
+            self.selection.subtract(ids)
+            self.selectionAnchor = self.selection.first
+            self.reloadPreservingSelection()
+            self.finishOperation()
         }
     }
 
@@ -1206,39 +1219,31 @@ final class BrowserModel: ObservableObject {
                 return
             }
             let candidates = sources.filter { !Self.isTrash($0.deletingLastPathComponent()) }
-            guard !candidates.isEmpty else { return }
-            do {
-                let records = try service.trashWithRecords(candidates)
+            guard !candidates.isEmpty, canStartFileOperation() else { return }
+            operationTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                let records = await self.runTrash(urls: candidates)
                 if !records.isEmpty {
-                    registerUndo("Move to Trash", .trash(records: records))
-                    removeRecentPaths(records.map(\.original))
+                    self.registerUndo("Move to Trash", .trash(records: records))
+                    self.removeRecentPaths(records.map(\.original))
                 }
-                reloadPreservingSelection()
-            } catch {
-                errorMessage = friendlyMessage(for: error, url: candidates[0])
+                self.reloadPreservingSelection()
+                self.finishOperation()
             }
             return
         }
-        do {
-            let records = try service.transferWithRecords(sources, into: target, copy: copy)
-            if !records.isEmpty {
-                if copy {
-                    registerUndo("Copy", .removeCreated(urls: records.map(\.destination)))
-                } else {
-                    registerUndo("Move", .move(records: records))
-                    renameRecentPaths(from: records.map(\.source), to: records.map(\.destination))
-                }
-            }
-            let movedIDs = Set(records.map { Self.normalize($0.destination) })
-            reloadPreservingSelection()
-            let visible = movedIDs.intersection(Set(displayedItems.map(\.id)))
-            if !visible.isEmpty {
-                selection = visible
-                selectionAnchor = visible.sorted { $0.path < $1.path }.first
-                keyboardScrollTarget = selectionAnchor
-            }
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: target)
+        guard canStartFileOperation() else { return }
+        let undoName = copy ? "Copy" : "Move"
+        operationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let records = await self.runTransfer(
+                sources: sources,
+                into: target,
+                copy: copy,
+                operationTitle: copy ? "Copying" : "Moving"
+            )
+            self.completeTransfer(records: records, copy: copy, undoName: undoName)
+            self.finishOperation()
         }
     }
 
@@ -1305,36 +1310,402 @@ final class BrowserModel: ObservableObject {
         }
         let contents = clipboardContents()
         guard !contents.urls.isEmpty else { return }
+        guard canStartFileOperation() else { return }
+        let sources = contents.urls
         let shouldMove = move || contents.isCut
-
-        do {
-            let records = try service.transferWithRecords(contents.urls, into: targetDirectory, copy: !shouldMove)
-            if !records.isEmpty {
-                if shouldMove {
-                    registerUndo("Move", .move(records: records))
-                    renameRecentPaths(from: records.map(\.source), to: records.map(\.destination))
-                } else {
-                    registerUndo("Paste", .removeCreated(urls: records.map(\.destination)))
-                }
-            }
+        let undoName = shouldMove ? "Move" : "Paste"
+        operationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let records = await self.runTransfer(
+                sources: sources,
+                into: targetDirectory,
+                copy: !shouldMove,
+                operationTitle: shouldMove ? "Moving" : "Copying"
+            )
             if shouldMove {
                 // Consume the clipboard after a move so the same items aren't moved twice.
                 NSPasteboard.general.clearContents()
-                clipboardURLs = []
-                clipboardIsCut = false
-                clipboardChangeCount = NSPasteboard.general.changeCount
+                self.clipboardURLs = []
+                self.clipboardIsCut = false
+                self.clipboardChangeCount = NSPasteboard.general.changeCount
             }
-            reloadPreservingSelection()
-            let pastedIDs = Set(records.map { Self.normalize($0.destination) })
-            let visible = pastedIDs.intersection(Set(displayedItems.map(\.id)))
-            if !visible.isEmpty {
-                selection = visible
-                selectionAnchor = visible.sorted { $0.path < $1.path }.first
-                keyboardScrollTarget = selectionAnchor
-            }
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: targetDirectory)
+            self.completeTransfer(records: records, copy: !shouldMove, undoName: undoName)
+            self.finishOperation()
         }
+    }
+
+    // MARK: - Conflict-aware transfer & progress
+
+    private func canStartFileOperation() -> Bool {
+        if operationTask != nil {
+            errorMessage = "Another file operation is already in progress. Wait for it to finish."
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    private func beginOperation(
+        title: String,
+        detail: String,
+        totalItems: Int,
+        usesBytes: Bool
+    ) -> UUID {
+        let id = UUID()
+        defaultConflictDecision = nil
+        operationProgress = OperationProgressState(
+            id: id,
+            title: title,
+            detail: detail,
+            completedBytes: 0,
+            totalBytes: 0,
+            completedItems: 0,
+            totalItems: totalItems,
+            usesBytes: usesBytes
+        )
+        return id
+    }
+
+    private func updateOperation(
+        id: UUID,
+        detail: String? = nil,
+        completedBytes: Int64? = nil,
+        totalBytes: Int64? = nil,
+        completedItems: Int? = nil,
+        totalItems: Int? = nil
+    ) {
+        guard var progress = operationProgress, progress.id == id else { return }
+        if let detail { progress.detail = detail }
+        if let completedBytes { progress.completedBytes = completedBytes }
+        if let totalBytes { progress.totalBytes = totalBytes }
+        if let completedItems { progress.completedItems = completedItems }
+        if let totalItems { progress.totalItems = totalItems }
+        operationProgress = progress
+    }
+
+    private func finishOperation() {
+        operationProgress = nil
+        conflictRequest = nil
+        conflictResolutionContinuation = nil
+        defaultConflictDecision = nil
+        operationTask = nil
+    }
+
+    /// Presents the replace / keep both / skip dialog and suspends the running operation until
+    /// the user chooses. If "apply to all" was checked earlier in this operation, returns
+    /// immediately with that choice.
+    func resolveConflict(_ decision: ConflictDecision, applyToAll: Bool) {
+        guard let continuation = conflictResolutionContinuation else {
+            conflictRequest = nil
+            return
+        }
+        if applyToAll {
+            defaultConflictDecision = decision
+        }
+        conflictResolutionContinuation = nil
+        conflictRequest = nil
+        continuation.resume(returning: ConflictResolution(decision: decision, applyToAll: applyToAll))
+    }
+
+    private func askConflict(source: URL, destination: URL, isMove: Bool) async -> ConflictResolution {
+        if let defaultConflictDecision {
+            return ConflictResolution(decision: defaultConflictDecision, applyToAll: false)
+        }
+        let request = TransferConflictRequest(
+            sourceURL: source,
+            destinationURL: destination,
+            isMove: isMove
+        )
+        return await withCheckedContinuation { continuation in
+            conflictResolutionContinuation = continuation
+            conflictRequest = request
+        }
+    }
+
+    private func runTransfer(
+        sources: [URL],
+        into targetDirectory: URL,
+        copy: Bool,
+        operationTitle: String
+    ) async -> [TransferRecord] {
+        let target = Self.normalize(targetDirectory)
+        var candidates: [URL] = []
+        for raw in sources {
+            let source = Self.normalize(raw)
+            if !copy && source.deletingLastPathComponent().path == target.path { continue }
+            if target.path == source.path || target.path.hasPrefix(source.path + "/") {
+                errorMessage = friendlyMessage(for: FileOperationError.cannotMoveIntoItself, url: target)
+                continue
+            }
+            candidates.append(source)
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        let itemNoun = candidates.count == 1 ? "item" : "items"
+        let operationID = beginOperation(
+            title: "\(operationTitle) \(candidates.count) \(itemNoun)",
+            detail: "Preparing…",
+            totalItems: candidates.count,
+            usesBytes: true
+        )
+
+        let service = self.service
+        let sizes: [Int64] = await Task.detached(priority: .userInitiated) {
+            candidates.map { service.totalBytes(of: $0) }
+        }.value
+        let totalBytes = sizes.reduce(0, +)
+        updateOperation(
+            id: operationID,
+            detail: candidates.first?.lastPathComponent ?? "",
+            totalBytes: totalBytes
+        )
+
+        var records: [TransferRecord] = []
+        var baseBytes: Int64 = 0
+        var completedItems = 0
+
+        for (index, source) in candidates.enumerated() {
+            let size = sizes[index]
+            let candidateDestination = target.appendingPathComponent(source.lastPathComponent)
+            var destination = candidateDestination
+
+            if FileManager.default.fileExists(atPath: destination.path) {
+                if copy && source.deletingLastPathComponent().path == target.path {
+                    // Copying an item back into its own folder auto-renames (like Finder).
+                    destination = service.uniqueDestination(for: source, in: target)
+                } else {
+                    let resolution = await askConflict(
+                        source: source,
+                        destination: candidateDestination,
+                        isMove: !copy
+                    )
+                    switch resolution.decision {
+                    case .skip:
+                        baseBytes += size
+                        completedItems += 1
+                        updateOperation(
+                            id: operationID,
+                            detail: "Skipped “\(source.lastPathComponent)”",
+                            completedBytes: baseBytes,
+                            completedItems: completedItems
+                        )
+                        continue
+                    case .keepBoth:
+                        destination = service.uniqueDestination(for: source, in: target)
+                    case .replace:
+                        do {
+                            try await Task.detached(priority: .userInitiated) {
+                                try FileManager.default.removeItem(at: candidateDestination)
+                            }.value
+                        } catch {
+                            errorMessage = friendlyMessage(for: error, url: candidateDestination)
+                            baseBytes += size
+                            completedItems += 1
+                            updateOperation(
+                                id: operationID,
+                                completedBytes: baseBytes,
+                                completedItems: completedItems
+                            )
+                            continue
+                        }
+                    }
+                }
+            }
+
+            updateOperation(
+                id: operationID,
+                detail: "“\(source.lastPathComponent)”",
+                completedBytes: baseBytes,
+                completedItems: completedItems
+            )
+            do {
+                try await performItemTransfer(
+                    service: service,
+                    source: source,
+                    destination: destination,
+                    copy: copy,
+                    operationID: operationID,
+                    operationTitle: operationTitle,
+                    baseBytes: baseBytes,
+                    totalBytes: totalBytes,
+                    completedItems: completedItems
+                )
+                records.append(TransferRecord(source: source, destination: destination))
+            } catch {
+                errorMessage = friendlyMessage(for: error, url: source)
+            }
+            baseBytes += size
+            completedItems += 1
+            updateOperation(
+                id: operationID,
+                detail: source.lastPathComponent,
+                completedBytes: baseBytes,
+                completedItems: completedItems
+            )
+        }
+        return records
+    }
+
+    private func performItemTransfer(
+        service: FileSystemService,
+        source: URL,
+        destination: URL,
+        copy: Bool,
+        operationID: UUID,
+        operationTitle: String,
+        baseBytes: Int64,
+        totalBytes: Int64,
+        completedItems: Int
+    ) async throws {
+        let progressHandler: @Sendable (Int64, String?) -> Void = { [weak self] copied, fileName in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let detail: String
+                if let fileName {
+                    detail = "“\(fileName)”"
+                } else {
+                    detail = operationTitle
+                }
+                self.updateOperation(
+                    id: operationID,
+                    detail: detail,
+                    completedBytes: baseBytes + copied,
+                    totalBytes: totalBytes,
+                    completedItems: completedItems
+                )
+            }
+        }
+        try await Task.detached(priority: .userInitiated) {
+            if copy {
+                try service.copyItemWithProgress(
+                    from: source,
+                    to: destination,
+                    progress: progressHandler
+                )
+            } else {
+                try service.moveItemWithProgress(
+                    from: source,
+                    to: destination,
+                    progress: progressHandler
+                )
+            }
+        }.value
+    }
+
+    private func completeTransfer(records: [TransferRecord], copy: Bool, undoName: String) {
+        if !records.isEmpty {
+            if copy {
+                registerUndo(undoName, .removeCreated(urls: records.map(\.destination)))
+            } else {
+                registerUndo(undoName, .move(records: records))
+                renameRecentPaths(from: records.map(\.source), to: records.map(\.destination))
+            }
+        }
+        let movedIDs = Set(records.map { Self.normalize($0.destination) })
+        reloadPreservingSelection()
+        let visible = movedIDs.intersection(Set(displayedItems.map(\.id)))
+        if !visible.isEmpty {
+            selection = visible
+            selectionAnchor = visible.sorted { $0.path < $1.path }.first
+            keyboardScrollTarget = selectionAnchor
+        }
+    }
+
+    private func runDuplicate(urls: [URL]) async -> [URL] {
+        let sources = urls.map(Self.normalize)
+        guard !sources.isEmpty else { return [] }
+        let itemNoun = sources.count == 1 ? "item" : "items"
+        let operationID = beginOperation(
+            title: "Duplicating \(sources.count) \(itemNoun)",
+            detail: "Preparing…",
+            totalItems: sources.count,
+            usesBytes: true
+        )
+        let service = self.service
+        let sizes: [Int64] = await Task.detached(priority: .userInitiated) {
+            sources.map { service.totalBytes(of: $0) }
+        }.value
+        let totalBytes = sizes.reduce(0, +)
+        updateOperation(
+            id: operationID,
+            detail: sources.first?.lastPathComponent ?? "",
+            totalBytes: totalBytes
+        )
+
+        var createdURLs: [URL] = []
+        var baseBytes: Int64 = 0
+        var completedItems = 0
+        for (index, source) in sources.enumerated() {
+            let destination = service.uniqueCopyURL(for: source)
+            updateOperation(
+                id: operationID,
+                detail: "“\(source.lastPathComponent)”",
+                completedBytes: baseBytes,
+                completedItems: completedItems
+            )
+            do {
+                try await performItemTransfer(
+                    service: service,
+                    source: source,
+                    destination: destination,
+                    copy: true,
+                    operationID: operationID,
+                    operationTitle: "Duplicating",
+                    baseBytes: baseBytes,
+                    totalBytes: totalBytes,
+                    completedItems: completedItems
+                )
+                createdURLs.append(Self.normalize(destination))
+            } catch {
+                errorMessage = friendlyMessage(for: error, url: source)
+            }
+            baseBytes += sizes[index]
+            completedItems += 1
+            updateOperation(
+                id: operationID,
+                detail: source.lastPathComponent,
+                completedBytes: baseBytes,
+                completedItems: completedItems
+            )
+        }
+        return createdURLs
+    }
+
+    private func runTrash(urls: [URL]) async -> [TrashRecord] {
+        let sources = urls.map(Self.normalize)
+        guard !sources.isEmpty else { return [] }
+        let itemNoun = sources.count == 1 ? "item" : "items"
+        let operationID = beginOperation(
+            title: "Moving \(sources.count) \(itemNoun) to Trash",
+            detail: "Preparing…",
+            totalItems: sources.count,
+            usesBytes: false
+        )
+        let service = self.service
+        var records: [TrashRecord] = []
+        var completedItems = 0
+        for source in sources {
+            updateOperation(
+                id: operationID,
+                detail: "“\(source.lastPathComponent)”",
+                completedItems: completedItems
+            )
+            do {
+                let newRecords = try await Task.detached(priority: .userInitiated) {
+                    try service.trashWithRecords([source])
+                }.value
+                records.append(contentsOf: newRecords)
+            } catch {
+                errorMessage = friendlyMessage(for: error, url: source)
+            }
+            completedItems += 1
+            updateOperation(
+                id: operationID,
+                detail: source.lastPathComponent,
+                completedItems: completedItems
+            )
+        }
+        return records
     }
 
     // MARK: - Recent Files (Recents smart folder)

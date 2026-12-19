@@ -52,6 +52,10 @@ struct ContentView: View {
             PermissionSheet()
                 .environmentObject(model)
         }
+        .sheet(item: $model.conflictRequest) { request in
+            ConflictSheet(request: request)
+                .environmentObject(model)
+        }
         .alert("Operation Failed", isPresented: errorAlertBinding) {
             Button("OK", role: .cancel) { model.errorMessage = nil }
         } message: {
@@ -74,6 +78,11 @@ struct ContentView: View {
             model.promptForPermissionsIfNeeded()
         }
         .background(WindowAccessor().frame(width: 0, height: 0))
+        .overlay {
+            if let progress = model.operationProgress {
+                OperationProgressOverlay(progress: progress)
+            }
+        }
         .environmentObject(model)
         .focusedSceneObject(model)
     }

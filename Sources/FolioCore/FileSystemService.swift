@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public enum FileOperationError: LocalizedError, Equatable {
@@ -333,6 +334,108 @@ public struct FileSystemService: Sendable {
         return records
     }
 
+    // MARK: - Progress-aware copy / move
+
+    /// Total size in bytes of the regular files inside `url` (recursively for folders).
+    public func totalBytes(of url: URL) -> Int64 {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
+        if !isDirectory.boolValue {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return Int64(size)
+        }
+        var total: Int64 = 0
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: keys,
+            options: [],
+            errorHandler: { _, _ in true }
+        ) else { return 0 }
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
+    }
+
+    /// Whether two paths live on the same device/volume.
+    public func sameVolume(_ first: URL, _ second: URL) -> Bool {
+        guard let firstDevice = deviceID(of: first), let secondDevice = deviceID(of: second) else {
+            return false
+        }
+        return firstDevice == secondDevice
+    }
+
+    private func deviceID(of url: URL) -> dev_t? {
+        var info = stat()
+        guard stat(url.path, &info) == 0 else { return nil }
+        return info.st_dev
+    }
+
+    /// Copies a file or folder recursively (preserving metadata, xattrs, ACLs and symlinks) and
+    /// reports cumulative bytes copied plus the current file name.
+    public func copyItemWithProgress(
+        from source: URL,
+        to destination: URL,
+        progress: (@Sendable (Int64, String?) -> Void)? = nil
+    ) throws {
+        let context = CopyProgressContext(handler: progress)
+        let state = copyfile_state_alloc()
+        defer { copyfile_state_free(state) }
+
+        copyfile_state_set(
+            state,
+            UInt32(COPYFILE_STATE_STATUS_CB),
+            unsafeBitCast(copyFileStatusCallback, to: UnsafeRawPointer.self)
+        )
+        let result: Int32 = withExtendedLifetime(context) {
+            copyfile_state_set(
+                state,
+                UInt32(COPYFILE_STATE_STATUS_CTX),
+                Unmanaged.passUnretained(context).toOpaque()
+            )
+            return copyfile(
+                source.path,
+                destination.path,
+                state,
+                UInt32(COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW)
+            )
+        }
+        if result != 0 {
+            let code = errno
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(code),
+                userInfo: [NSFilePathErrorKey: source.path]
+            )
+        }
+    }
+
+    /// Moves an item. Same-volume moves are atomic; cross-volume moves copy with progress and
+    /// then remove the source (rolling the copy back if the source can't be removed).
+    public func moveItemWithProgress(
+        from source: URL,
+        to destination: URL,
+        progress: (@Sendable (Int64, String?) -> Void)? = nil
+    ) throws {
+        let fileManager = FileManager.default
+        let sourceParent = source.deletingLastPathComponent().standardizedFileURL
+        let destinationParent = destination.deletingLastPathComponent().standardizedFileURL
+        if sameVolume(sourceParent, destinationParent) {
+            try fileManager.moveItem(at: source, to: destination)
+            return
+        }
+        try copyItemWithProgress(from: source, to: destination, progress: progress)
+        do {
+            try fileManager.removeItem(at: source)
+        } catch {
+            try? fileManager.removeItem(at: destination)
+            throw error
+        }
+    }
+
     // MARK: - Private
 
     private static func isBrowsableFolder(_ url: URL) -> Bool {
@@ -347,4 +450,51 @@ public struct FileSystemService: Sendable {
         guard !ext.isEmpty else { return (name, "") }
         return (ns.deletingPathExtension, ext)
     }
+}
+
+private final class CopyProgressContext: @unchecked Sendable {
+    let handler: (@Sendable (Int64, String?) -> Void)?
+    var completedBytes: Int64 = 0
+    private var lastReportTime = Date.distantPast
+
+    init(handler: (@Sendable (Int64, String?) -> Void)?) {
+        self.handler = handler
+    }
+
+    func emit(_ bytes: Int64, fileName: String?, force: Bool) {
+        guard let handler else { return }
+        let now = Date()
+        guard force || now.timeIntervalSince(lastReportTime) >= 0.08 else { return }
+        lastReportTime = now
+        handler(bytes, fileName)
+    }
+}
+
+private let copyFileStatusCallback: @convention(c) (
+    Int32,
+    Int32,
+    OpaquePointer?,
+    UnsafePointer<CChar>?,
+    UnsafePointer<CChar>?,
+    UnsafeMutableRawPointer?
+) -> Int32 = { what, stage, state, src, _, ctx in
+    guard let ctx, let state else { return COPYFILE_CONTINUE }
+    let context = Unmanaged<CopyProgressContext>.fromOpaque(ctx).takeUnretainedValue()
+    let fileName = src.map { URL(fileURLWithPath: String(cString: $0)).lastPathComponent }
+
+    if what == COPYFILE_RECURSE_FILE {
+        if stage == COPYFILE_FINISH {
+            var copied: off_t = 0
+            if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 {
+                context.completedBytes += Int64(copied)
+            }
+            context.emit(context.completedBytes, fileName: fileName, force: true)
+        }
+    } else if what == COPYFILE_COPY_DATA && stage == COPYFILE_PROGRESS {
+        var copied: off_t = 0
+        if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 {
+            context.emit(context.completedBytes + Int64(copied), fileName: fileName, force: false)
+        }
+    }
+    return COPYFILE_CONTINUE
 }

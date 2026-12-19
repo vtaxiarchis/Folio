@@ -32,6 +32,11 @@ private func expectThrows<E: Error & Equatable>(_ expected: E, _ message: String
     }
 }
 
+private final class ProgressRecorder: @unchecked Sendable {
+    var values: [Int64] = []
+    var names: [String?] = []
+}
+
 private final class Fixture {
     let root: URL
     let service = FileSystemService()
@@ -334,6 +339,39 @@ run("Full Disk Access probe accepts readable paths, skips missing ones, rejects 
     check(!FullDiskAccess.isGranted(probePaths: [denied]), "permission-denied path is not readable")
     check(FullDiskAccess.isGranted(probePaths: [denied, readable.path]), "protected path is skipped when a later path is readable")
     chmod(denied, 0o600)
+}
+
+run("totalBytes sums regular files recursively") { f in
+    let folder = try f.mkdir("Sizes")
+    _ = try f.write("one.bin", in: folder, contents: String(repeating: "a", count: 120))
+    let nested = try f.mkdir("Nested", in: folder)
+    _ = try f.write("two.bin", in: nested, contents: String(repeating: "b", count: 80))
+
+    expectEqual(f.service.totalBytes(of: folder), 200)
+    expectEqual(f.service.totalBytes(of: folder.appendingPathComponent("one.bin")), 120)
+}
+
+run("copyItemWithProgress copies recursively and reports cumulative progress") { f in
+    let source = try f.mkdir("CopySource")
+    _ = try f.write("big.bin", in: source, contents: String(repeating: "x", count: 200_000))
+    let nested = try f.mkdir("Nested", in: source)
+    _ = try f.write("small.txt", in: nested, contents: "hello")
+    let link = source.appendingPathComponent("alias")
+    try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "big.bin")
+    let destination = f.root.appendingPathComponent("CopyDestination")
+    let recorder = ProgressRecorder()
+
+    try f.service.copyItemWithProgress(from: source, to: destination) { bytes, name in
+        recorder.values.append(bytes)
+        recorder.names.append(name)
+    }
+
+    expectEqual(try String(contentsOf: destination.appendingPathComponent("big.bin"), encoding: .utf8).count, 200_000)
+    expectEqual(try String(contentsOf: destination.appendingPathComponent("Nested/small.txt"), encoding: .utf8), "hello")
+    expectEqual(try FileManager.default.destinationOfSymbolicLink(atPath: destination.appendingPathComponent("alias").path), "big.bin")
+    expectEqual(recorder.values.last, 200_005)
+    check(recorder.values.contains { $0 > 0 }, "reported intermediate progress")
+    check(recorder.names.contains { $0 == "small.txt" }, "reported the current file name")
 }
 
 // MARK: - Summary
