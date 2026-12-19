@@ -14,7 +14,8 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Browse the real file system** — Home, Desktop, Documents, Downloads, Applications, Pictures, Music, Movies, iCloud Drive (when present) and mounted external volumes.
 - **Complete Applications view** — the sidebar’s Applications shortcut opens `/Applications` and merges in `/System/Applications` (and their `Utilities` folders), so every installed app appears like in Finder. System apps are protected from rename/duplicate/trash and searching while in Applications includes them too.
 - **Tabs & multiple windows** — native macOS window tabs and multiple windows. **New Window** (`⌘N`) opens an independent window, **New Tab** (`⌘T`) opens a tab in the active window’s tab group, the native tab bar includes the **+** button, and the system **Show Previous/Next Tab** commands (`⌃⇥` / `⌃⇧⇥`) cycle through tabs. Every tab/window has its own folder, history, selection, search and undo/redo history; shared preferences (view mode, sorting, hidden files) persist across windows.
-- **List and icon views** (`⌘1` / `⌘2`) with Finder icons and Quick Look thumbnails.
+- **List, icon and column views** (`⌘1` / `⌘2` / `⌘3`) with Finder icons and Quick Look thumbnails.
+- **Column view** — Finder-style cascading columns from the volume root to the current folder, with the selected folder highlighted in parent columns and the active folder’s contents in the rightmost column. Click a folder or file in any ancestor column to navigate there; click a folder in the active column to append its contents as a new column; `←` goes to the enclosing folder and `→` opens a selected folder into the next column. Ancestor columns are cached for instant switching and refreshed in the background, each column scrolls independently, and you can drop files onto any column or folder row. Recents, Trash and search results show a single column.
 - **Sidebar favorites & locations** — Recents, Home, iCloud Drive, Desktop, Documents, Downloads, Applications, Pictures, Music, Movies, the boot volume, mounted external drives, and **Trash** at the bottom of Locations. Clickable breadcrumb path, back/forward history, and “Enclosing Folder”.
 - **Trash** — browse `~/.Trash` from the sidebar with a dedicated “Trash” title, breadcrumb, and empty state. Quick Look, Get Info, rename, copy, drag items out to restore them; drop files onto Trash in the sidebar (or into the Trash view) to move them to the Trash, with undo support. New Folder and Paste are disabled inside the Trash.
 - **Adaptive breadcrumb path** — when the full path gets too wide, Folio keeps the volume/root and the trailing folders that fit and collapses the middle folders into a clickable **“…”** pill (ViewThatFits). Clicking the pill lists the hidden folders so you can jump straight to them; resizing the window progressively hides or restores folders. Drop targets and the neutral dark-glass styling stay intact.
@@ -70,7 +71,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 | Go menu: Documents / Desktop / Downloads | `⇧⌘O` / `⇧⌘D` / `⌥⌘L` |
 | Go menu: Home / Computer / Applications | `⇧⌘H` / `⇧⌘C` / `⇧⌘A` |
 | Go menu: Utilities / iCloud Drive / Network | `⇧⌘U` / `⇧⌘I` / `⇧⌘K` |
-| as List / as Icons | `⌘1` / `⌘2` |
+| as List / as Icons / as Columns | `⌘1` / `⌘2` / `⌘3` |
 | Show Hidden Files | `⇧⌘.` |
 | Search | `⌘F` |
 | Refresh | `⌘R` |
@@ -134,7 +135,7 @@ Sources/
     Models/BrowserModel.swift  ObservableObject driving navigation, selection, search, operations, permissions
     Services/DirectoryWatcher.swift   DispatchSource-based folder watching
     Services/QuickLookCoordinator.swift  QLPreviewPanel data source/delegate
-    Views/                 ContentView, sidebar, toolbar, breadcrumb, list/icon views, permission popup, menus
+    Views/                 ContentView, sidebar, toolbar, breadcrumb, list/icon/column views, permission popup, menus
     Utilities/             IconProvider (icons + QL thumbnails), formatters, LocalState
 Tests/FolioCoreTests/   Executable checks for FolioCore
 Resources/Info.plist       App bundle metadata
@@ -152,13 +153,13 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 
 ## Known limitations & roadmap
 
-- No column view or gallery view yet; list and icon views only.
+- No gallery view yet; list, icon and column views are supported.
 - No split panes yet (tabs and multiple windows are supported).
 - Dropping a multi-selection that mixes movable items with read-only system items can partially complete before reporting an error.
 - No operation progress or conflict-resolution UI beyond automatic renaming. Undo/redo history is in-memory for the current session (up to 50 operations each way).
 - Rubber-band selection works within the visible viewport; it doesn’t auto-scroll yet when dragging past the top or bottom edge of a long list.
 - Search is a recursive name match, not Spotlight-backed content search; results are capped at 300.
-- Categories/tags, custom sidebar editing, column/gallery views, and tabs are not implemented yet.
+- Categories/tags, custom sidebar editing, and gallery view are not implemented yet.
 - Not sandboxed or notarized; intended for local use.
 
 ## Name

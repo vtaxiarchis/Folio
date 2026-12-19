@@ -65,6 +65,7 @@ struct FileAreaContextMenu: View {
         Menu("View") {
             viewModeButton(.list)
             viewModeButton(.icons)
+            viewModeButton(.column)
             Divider()
             Toggle("Show Hidden Files", isOn: $model.showHidden)
         }
@@ -98,10 +99,18 @@ struct FileAreaContextMenu: View {
             model.viewMode = mode
         } label: {
             if model.viewMode == mode {
-                Label(mode == .list ? "as List" : "as Icons", systemImage: "checkmark")
+                Label(Self.viewModeTitle(mode), systemImage: "checkmark")
             } else {
-                Text(mode == .list ? "as List" : "as Icons")
+                Text(Self.viewModeTitle(mode))
             }
+        }
+    }
+
+    private static func viewModeTitle(_ mode: ViewMode) -> String {
+        switch mode {
+        case .list: return "as List"
+        case .icons: return "as Icons"
+        case .column: return "as Columns"
         }
     }
 }

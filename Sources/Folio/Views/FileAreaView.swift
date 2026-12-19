@@ -15,7 +15,9 @@ struct FileAreaView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
 
-            if model.displayedItems.isEmpty {
+            if model.viewMode == .column {
+                ColumnView(model: model, fileAreaFocused: $fileAreaFocused)
+            } else if model.displayedItems.isEmpty {
                 EmptyStateView()
             } else if model.viewMode == .list {
                 FileListView(fileAreaFocused: $fileAreaFocused)
@@ -85,6 +87,10 @@ struct FileAreaView: View {
                 model.moveSelection(by: -1, extending: modifiers.contains(.shift))
                 return .handled
             }
+            if model.viewMode == .column, !model.isSearchActive {
+                model.goToEnclosingFolder()
+                return .handled
+            }
             return .ignored
         }
         .onKeyPress(.rightArrow) {
@@ -95,6 +101,15 @@ struct FileAreaView: View {
             }
             if model.viewMode == .icons {
                 model.moveSelection(by: 1, extending: modifiers.contains(.shift))
+                return .handled
+            }
+            if model.viewMode == .column, !model.isSearchActive {
+                if model.selection.count == 1,
+                   let selectedID = model.selection.first,
+                   let item = model.displayedItems.first(where: { $0.id == selectedID }),
+                   item.isBrowsableFolder {
+                    model.navigate(to: item.url)
+                }
                 return .handled
             }
             return .ignored

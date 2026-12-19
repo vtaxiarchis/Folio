@@ -135,8 +135,8 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 78)
-            .help("View mode (⌘1 / ⌘2)")
+            .frame(width: 112)
+            .help("View mode (⌘1 / ⌘2 / ⌘3)")
 
             Menu {
                 ForEach(SortField.allCases, id: \.self) { field in

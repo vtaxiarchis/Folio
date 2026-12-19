@@ -7,6 +7,7 @@ import FolioCore
 enum ViewMode: String, CaseIterable, Identifiable {
     case list
     case icons
+    case column
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
         switch self {
         case .list: return "List"
         case .icons: return "Icons"
+        case .column: return "Columns"
         }
     }
 
@@ -21,6 +23,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
         switch self {
         case .list: return "list.bullet"
         case .icons: return "square.grid.2x2"
+        case .column: return "rectangle.split.3x1"
         }
     }
 }
