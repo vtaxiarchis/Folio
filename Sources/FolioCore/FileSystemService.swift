@@ -134,18 +134,31 @@ public struct FileSystemService: Sendable {
         in directory: URL,
         query: String,
         showHidden: Bool = false,
-        limit: Int = 300
+        limit: Int = 300,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> [SearchHit] {
-        search(in: [directory], query: query, showHidden: showHidden, limit: limit)
+        search(
+            in: [directory],
+            query: query,
+            showHidden: showHidden,
+            limit: limit,
+            shouldCancel: shouldCancel
+        )
     }
 
     /// Recursively searches each directory in `directories` (for example `/Applications` merged
     /// with `/System/Applications`) and returns a combined, de-duplicated result list.
+    ///
+    /// Searching the boot volume root (`/`, shown as “Macintosh HD”) prioritizes user folders
+    /// and application directories instead of walking the entire system/Library tree and the
+    /// `/System/Volumes/Data` firmlink, which made root searches take tens of seconds and fill
+    /// the result limit with system files before reaching the user’s files.
     public func search(
         in directories: [URL],
         query: String,
         showHidden: Bool = false,
-        limit: Int = 300
+        limit: Int = 300,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) -> [SearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, limit > 0 else { return [] }
@@ -154,9 +167,52 @@ public struct FileSystemService: Sendable {
         var visitedDirectories = Set<String>()
         var seenItems = Set<String>()
 
+        func sortedHits() -> [SearchHit] {
+            hits.sorted { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        }
+
+        // Expand the boot-volume root into user-facing roots and check the visible root children
+        // (Applications, Library, System, Users) directly for name matches.
+        var searchDirectories: [URL] = []
         for directory in directories {
+            let normalized = directory.standardizedFileURL
+            if normalized.path == "/" {
+                if let rootChildren = try? FileManager.default.contentsOfDirectory(
+                    at: normalized,
+                    includingPropertiesForKeys: Array(Self.resourceKeys),
+                    options: []
+                ) {
+                    rootLoop: for child in rootChildren {
+                        let name = child.lastPathComponent
+                        if name.hasPrefix(".") { continue }
+                        if let values = try? child.resourceValues(forKeys: [.isHiddenKey]), values.isHidden == true {
+                            continue
+                        }
+                        if name.localizedCaseInsensitiveContains(trimmed), let item = makeItem(at: child) {
+                            if seenItems.insert(item.url.path).inserted {
+                                hits.append(SearchHit(item: item, parentURL: normalized))
+                                if hits.count >= limit { break rootLoop }
+                            }
+                        }
+                    }
+                }
+                for path in ["/Users", "/Applications", "/System/Applications"] {
+                    let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+                    var isDirectory: ObjCBool = false
+                    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                       isDirectory.boolValue,
+                       !searchDirectories.contains(url) {
+                        searchDirectories.append(url)
+                    }
+                }
+            } else if !searchDirectories.contains(normalized) {
+                searchDirectories.append(normalized)
+            }
+        }
+
+        for directory in searchDirectories {
             guard hits.count < limit else { break }
-            guard visitedDirectories.insert(directory.standardizedFileURL.path).inserted else { continue }
+            guard visitedDirectories.insert(directory.path).inserted else { continue }
             guard let enumerator = FileManager.default.enumerator(
                 at: directory,
                 includingPropertiesForKeys: Array(Self.resourceKeys),
@@ -165,6 +221,13 @@ public struct FileSystemService: Sendable {
             ) else { continue }
 
             while let url = enumerator.nextObject() as? URL {
+                if shouldCancel?() == true { return [] }
+                // Never walk the Data volume mirror underneath /System; it duplicates the whole
+                // user filesystem and can loop/drag out root searches.
+                if url.path.hasPrefix("/System/Volumes/") {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 let name = url.lastPathComponent
                 let isHiddenName = name.hasPrefix(".") || (try? url.resourceValues(forKeys: [.isHiddenKey]).isHidden) == true
 
@@ -183,7 +246,7 @@ public struct FileSystemService: Sendable {
             }
         }
 
-        return hits.sorted { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        return sortedHits()
     }
 
     // MARK: - Naming helpers

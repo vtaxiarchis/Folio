@@ -1323,7 +1323,9 @@ final class BrowserModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
             let hits = await Task.detached(priority: .userInitiated) {
-                service.search(in: directories, query: query, showHidden: hidden)
+                service.search(in: directories, query: query, showHidden: hidden) {
+                    Task.isCancelled
+                }
             }.value
             guard !Task.isCancelled else { return }
             guard let self,

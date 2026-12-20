@@ -391,6 +391,21 @@ run("makeItem treats symlinks to folders as browsable folders") { f in
     check(fileItem?.isBrowsableFolder == false, "symlink to file is not browsable")
 }
 
+run("root search matches visible top-level folders immediately and skips hidden root entries") { f in
+    let root = URL(fileURLWithPath: "/")
+    let start = Date()
+    let hits = f.service.search(in: root, query: "Applications", limit: 1)
+    check(hits.contains { $0.item.url.standardizedFileURL.path == "/Applications" }, "finds /Applications directly")
+    check(Date().timeIntervalSince(start) < 2.0, "root match does not walk the whole volume")
+    check(!hits.contains { $0.item.url.lastPathComponent.hasPrefix(".") }, "hidden root entries excluded")
+}
+
+run("search can be cancelled") { f in
+    _ = try f.write("cancel-me.txt")
+    check(f.service.search(in: f.root, query: "cancel", shouldCancel: { true }).isEmpty, "cancelled search returns no hits")
+    expectEqual(f.service.search(in: f.root, query: "cancel").count, 1)
+}
+
 // MARK: - Summary
 
 print("\n\(passed) checks passed, \(failed) failed")

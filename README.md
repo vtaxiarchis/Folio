@@ -28,7 +28,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Eject external drives & disk images** — mounted volumes under `/Volumes` appear in the sidebar’s Locations section with an **eject** button; they also have **Eject “…”** in their right-click menu (and in the item menu when browsing `/Volumes`). Ejecting unmounts safely, shows a friendly message if the volume is busy, navigates home if you were inside it, and the Locations list refreshes automatically as volumes are mounted or ejected.
 - **Sorting** by name, date modified, size or kind (ascending/descending), with “Keep folders on top”.
 - **Keyboard-first navigation** — arrows, shift-click ranges, command-click toggling, type-to-search via the search field.
-- **Search** — live recursive file-name search from the current folder (debounced, runs off the main thread).
+- **Search** — live recursive file-name search from the current folder (debounced, runs off the main thread and cancels promptly when you navigate away or change the query). Searching from **Macintosh HD** prioritizes `/Users`, `/Applications` and `/System/Applications` and skips the `/System/Volumes/Data` mirror, so user files/apps appear quickly instead of scanning the entire system library first.
 - **File operations** — New Folder, inline Rename, Duplicate, Move to Trash, Copy Path, Reveal in Finder, Go to Folder.
 - **Undo (`⌘Z`) & Redo (`⌘⇧Z`)** — reverses or re-applies the latest New Folder, Rename (including case-only renames), Duplicate, Move to Trash (restores from / returns to the Trash), Paste/Copy, Cut/Move, or drag-and-drop Move/Copy. The Edit menu shows the action name (`Undo Move`, `Redo Rename`, …), redo is cleared by any new file operation, and the history keeps the last 50 steps in each direction. In text fields, `⌘Z` / `⌘⇧Z` undo and redo typing instead. Failed undos/redos explain why (e.g. the item is no longer in the Trash).
 - **Copy, Cut & Paste** — `⌘C` / `⌘X` / `⌘V` copy or cut selected items and paste them into another folder. `⌥⌘V` pastes as a move, and right-clicking a folder offers **Paste Into Folder**. Folio writes file URLs to the system pasteboard, so files copied in Finder can be pasted into Folio and vice versa.
@@ -161,7 +161,7 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 - Dropping a multi-selection that mixes movable items with read-only system items can partially complete before reporting an error.
 - File operations don’t have a Cancel button once started yet. Undo/redo history is in-memory for the current session (up to 50 operations each way).
 - Rubber-band selection works within the visible viewport; it doesn’t auto-scroll yet when dragging past the top or bottom edge of a long list.
-- Search is a recursive name match, not Spotlight-backed content search; results are capped at 300.
+- Search is a recursive name match, not Spotlight-backed content search; results are capped at 300. Root searches focus on user folders and applications to stay fast.
 - Categories/tags, custom sidebar editing, and gallery view are not implemented yet.
 - Not sandboxed or notarized; intended for local use.
 
