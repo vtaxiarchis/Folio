@@ -15,6 +15,13 @@ struct ItemFramesPreferenceKey: PreferenceKey {
     }
 }
 
+/// Stores the latest on-screen item frames without publishing changes. Frames update on every
+/// scroll/layout pass; keeping this out of SwiftUI state avoids re-rendering the whole file area
+/// while scrolling — only the drag source and marquee gesture read it, on demand.
+final class ItemFrameStore: ObservableObject {
+    var frames: [URL: CGRect] = [:]
+}
+
 /// Mutable state for an in-progress rubber-band (marquee) selection drag.
 final class MarqueeState: ObservableObject {
     /// Current selection rectangle in file-area coordinates; publishing it draws the overlay.

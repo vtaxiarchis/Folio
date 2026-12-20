@@ -24,14 +24,10 @@ final class ColumnAncestorLoader: ObservableObject {
     private var loadGeneration = 0
     private var loadTask: Task<Void, Never>?
 
-    init(ancestors: [URL], showHidden: Bool, sortOrder: FileSortOrder) {
-        let service = FileSystemService()
-        for url in ancestors {
-            let items = ((try? service.listContents(of: url, showHidden: showHidden)) ?? [])
-                .sorted(using: sortOrder)
-            cache[url] = items
-        }
-        columns = ancestors.map { ColumnSnapshot(url: $0, items: cache[$0] ?? []) }
+    init(ancestors: [URL]) {
+        // Start with the right column structure immediately; listings load asynchronously in
+        // `load(ancestors:showHidden:sortOrder:)` so opening column view never blocks on I/O.
+        columns = ancestors.map { ColumnSnapshot(url: $0, items: []) }
     }
 
     func cache(url: URL, items: [FileItem]) {
@@ -79,13 +75,7 @@ struct ColumnView: View {
         _model = ObservedObject(wrappedValue: model)
         _fileAreaFocused = fileAreaFocused
         let ancestors = Self.ancestors(for: model)
-        _loader = StateObject(
-            wrappedValue: ColumnAncestorLoader(
-                ancestors: ancestors,
-                showHidden: model.showHidden,
-                sortOrder: model.sortOrder
-            )
-        )
+        _loader = StateObject(wrappedValue: ColumnAncestorLoader(ancestors: ancestors))
     }
 
     private static let horizontalScrollbarReserve: CGFloat = 14
@@ -163,7 +153,10 @@ struct ColumnView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear(perform: cacheActiveColumn)
+        .onAppear {
+            cacheActiveColumn()
+            reloadAncestors()
+        }
         .onChange(of: model.items) { _, _ in
             cacheActiveColumn()
         }
@@ -258,16 +251,23 @@ struct ColumnView: View {
             navigateFromColumn(to: item.url, cachedColumn: (snapshot.url, snapshot.items))
         } else {
             loader.cache(url: snapshot.url, items: snapshot.items)
-            navigateFromColumn(to: snapshot.url, cachedColumn: (snapshot.url, snapshot.items))
-            if model.displayedItems.contains(where: { $0.id == item.id }) {
-                model.select(item)
-            }
+            navigateFromColumn(
+                to: snapshot.url,
+                cachedColumn: (snapshot.url, snapshot.items),
+                selecting: [item.id],
+                scrollTarget: item.id
+            )
         }
     }
 
     /// Navigates within column view, pre-populating cached ancestor columns for the destination
     /// so the new columns appear immediately without a layout jump.
-    private func navigateFromColumn(to destination: URL, cachedColumn: (URL, [FileItem])? = nil) {
+    private func navigateFromColumn(
+        to destination: URL,
+        cachedColumn: (URL, [FileItem])? = nil,
+        selecting: Set<URL>? = nil,
+        scrollTarget: URL? = nil
+    ) {
         let target = URL(fileURLWithPath: destination.path).standardizedFileURL
         if let (url, items) = cachedColumn {
             loader.cache(url: url, items: items)
@@ -284,8 +284,11 @@ struct ColumnView: View {
             let chain = Self.chain(for: target)
             ancestors = Array(chain.dropLast())
         }
-        loader.load(ancestors: ancestors, showHidden: model.showHidden, sortOrder: model.sortOrder)
-        model.navigate(to: target)
+        let hidden = model.showHidden
+        let order = model.sortOrder
+        model.navigate(to: target, selecting: selecting, scrollTarget: scrollTarget) { [loader] in
+            loader.load(ancestors: ancestors, showHidden: hidden, sortOrder: order)
+        }
     }
 }
 

@@ -135,6 +135,7 @@ final class BrowserModel: ObservableObject {
     @Published private(set) var searchHits: [SearchHit] = []
     @Published private(set) var searchParents: [URL: URL] = [:]
     @Published private(set) var isSearching = false
+    @Published private(set) var isLoadingDirectory = false
     @Published private(set) var recentParents: [URL: URL] = [:]
     @Published private(set) var recentFilesRevision = 0
 
@@ -203,6 +204,11 @@ final class BrowserModel: ObservableObject {
     private var conflictResolutionContinuation: CheckedContinuation<ConflictResolution, Never>?
     private var defaultConflictDecision: ConflictDecision?
     private var operationTask: Task<Void, Never>?
+    private var directoryLoadGeneration = 0
+    private var directoryLoadTask: Task<Void, Never>?
+    private var resortGeneration = 0
+    private var resortTask: Task<Void, Never>?
+    private var goToSuggestionsTask: Task<Void, Never>?
     private var recentFileRecords: [RecentFileRecord] = []
 
     private enum Keys {
@@ -239,7 +245,6 @@ final class BrowserModel: ObservableObject {
             recentFileRecords = decoded
         }
 
-        loadInitialContents()
         startWatching()
 
         // Refresh the sidebar's Locations list when drives are mounted or ejected.
@@ -257,6 +262,7 @@ final class BrowserModel: ObservableObject {
                 return fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
             }
         recordRecentFolder(currentURL)
+        loadInitialContents()
     }
 
     // MARK: - Derived state
@@ -394,46 +400,131 @@ final class BrowserModel: ObservableObject {
         return result
     }
 
+    // MARK: - Directory loading (off the main thread)
+
+    private func nextDirectoryLoadGeneration() -> Int {
+        directoryLoadTask?.cancel()
+        directoryLoadGeneration += 1
+        return directoryLoadGeneration
+    }
+
+    private func isCurrentDirectoryLoad(_ generation: Int) -> Bool {
+        generation == directoryLoadGeneration
+    }
+
+    /// Lists a directory and sorts it on a background task so large folders never block the main
+    /// thread. The Recents smart folder is built in memory from at most 50 tracked files.
+    private func loadDirectory(
+        _ directory: URL,
+        showHidden: Bool,
+        sortOrder: FileSortOrder
+    ) async throws -> [FileItem] {
+        if Self.isRecents(directory) {
+            return buildRecentItems()
+        }
+        let merged = mergedSystemDirectories(for: directory)
+        let service = self.service
+        return try await Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { throw CancellationError() }
+            let contents = try service.listContents(of: directory, merging: merged, showHidden: showHidden)
+            guard !Task.isCancelled else { throw CancellationError() }
+            return contents.sorted(using: sortOrder)
+        }.value
+    }
+
     private func loadInitialContents() {
         if isRecentsActive {
             items = (try? listContents(of: currentURL)) ?? []
             freeSpaceText = ""
             return
         }
-        do {
-            items = try listContents(of: currentURL)
-            updateFreeSpace()
-        } catch {
-            let home = Self.normalize(FileManager.default.homeDirectoryForCurrentUser)
-            currentURL = home
-            items = (try? listContents(of: home)) ?? []
-            updateFreeSpace()
+        let target = currentURL
+        let hidden = showHidden
+        let order = sortOrder
+        let generation = nextDirectoryLoadGeneration()
+        isLoadingDirectory = true
+        directoryLoadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let newItems = try await self.loadDirectory(target, showHidden: hidden, sortOrder: order)
+                guard !Task.isCancelled, self.isCurrentDirectoryLoad(generation) else { return }
+                self.items = newItems
+                self.isLoadingDirectory = false
+                self.updateFreeSpace()
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, self.isCurrentDirectoryLoad(generation) else { return }
+                self.isLoadingDirectory = false
+                let home = Self.normalize(FileManager.default.homeDirectoryForCurrentUser)
+                if home.path != target.path {
+                    self.applyNavigation(to: home, items: [])
+                    self.reloadPreservingSelection()
+                } else {
+                    self.items = []
+                    self.updateFreeSpace()
+                }
+            }
         }
     }
 
-    func reloadPreservingSelection() {
-        do {
-            let fresh = try listContents(of: currentURL)
+    /// Reloads the current folder off the main thread, preserving selection (and optionally
+    /// selecting newly created/restored URLs once the fresh listing arrives).
+    func reloadPreservingSelection(selecting: Set<URL>? = nil) {
+        if isRecentsActive {
+            let fresh = buildRecentItems()
             items = fresh
-            let valid = Set(fresh.map(\.id))
-            selection.formIntersection(valid)
-            if let anchor = selectionAnchor, !valid.contains(anchor) {
-                selectionAnchor = selection.first
+            applyReloadSelection(fresh, selecting: selecting)
+            freeSpaceText = ""
+            return
+        }
+        let target = currentURL
+        let hidden = showHidden
+        let order = sortOrder
+        let generation = nextDirectoryLoadGeneration()
+        directoryLoadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let fresh = try await self.loadDirectory(target, showHidden: hidden, sortOrder: order)
+                guard !Task.isCancelled,
+                      self.isCurrentDirectoryLoad(generation),
+                      self.currentURL.path == target.path else { return }
+                self.items = fresh
+                self.applyReloadSelection(fresh, selecting: selecting)
+                self.updateFreeSpace()
+                if self.isSearchActive { self.scheduleSearch() }
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled,
+                      self.isCurrentDirectoryLoad(generation),
+                      self.currentURL.path == target.path else { return }
+                let parent = Self.normalize(target.deletingLastPathComponent())
+                if parent.path != target.path {
+                    self.navigate(to: parent)
+                } else {
+                    self.items = []
+                    self.selection = []
+                }
             }
-            if let renaming = renamingURL, !valid.contains(renaming) {
-                renamingURL = nil
+        }
+    }
+
+    private func applyReloadSelection(_ fresh: [FileItem], selecting: Set<URL>?) {
+        let valid = Set(fresh.map(\.id))
+        if let selecting {
+            let visible = selecting.intersection(valid)
+            if !visible.isEmpty {
+                selection = visible
+                selectionAnchor = visible.sorted { $0.path < $1.path }.first
+                keyboardScrollTarget = selectionAnchor
+                return
             }
-            updateFreeSpace()
-            if isSearchActive { scheduleSearch() }
-        } catch {
-            // The watched directory disappeared (deleted or unmounted): fall back to the parent.
-            let parent = Self.normalize(currentURL.deletingLastPathComponent())
-            if parent.path != currentURL.path {
-                navigate(to: parent)
-            } else {
-                items = []
-                selection = []
-            }
+        }
+        selection.formIntersection(valid)
+        if let anchor = selectionAnchor, !valid.contains(anchor) {
+            selectionAnchor = selection.first
+        }
+        if let renaming = renamingURL, !valid.contains(renaming) {
+            renamingURL = nil
         }
     }
 
@@ -490,43 +581,38 @@ final class BrowserModel: ObservableObject {
 
     // MARK: - Navigation
 
-    func navigate(to url: URL, recordHistory: Bool = true) {
+    private enum NavigationHistoryIntent {
+        case push(record: Bool)
+        case back
+        case forward
+    }
+
+    func navigate(
+        to url: URL,
+        recordHistory: Bool = true,
+        selecting: Set<URL>? = nil,
+        scrollTarget: URL? = nil,
+        preparing: (() -> Void)? = nil
+    ) {
         let target = Self.normalize(url)
         guard target.path != currentURL.path else { return }
-        do {
-            let newItems = try listContents(of: target)
-            if recordHistory {
-                backStack.append(currentURL)
-                forwardStack.removeAll()
-            }
-            applyNavigation(to: target, items: newItems)
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: target)
-        }
+        beginNavigation(
+            to: target,
+            history: .push(record: recordHistory),
+            selecting: selecting,
+            scrollTarget: scrollTarget,
+            preparing: preparing
+        )
     }
 
     func goBack() {
         guard let destination = backStack.last else { return }
-        do {
-            let newItems = try listContents(of: destination)
-            backStack.removeLast()
-            forwardStack.append(currentURL)
-            applyNavigation(to: destination, items: newItems)
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: destination)
-        }
+        beginNavigation(to: destination, history: .back, selecting: nil, scrollTarget: nil, preparing: nil)
     }
 
     func goForward() {
         guard let destination = forwardStack.last else { return }
-        do {
-            let newItems = try listContents(of: destination)
-            forwardStack.removeLast()
-            backStack.append(currentURL)
-            applyNavigation(to: destination, items: newItems)
-        } catch {
-            errorMessage = friendlyMessage(for: error, url: destination)
-        }
+        beginNavigation(to: destination, history: .forward, selecting: nil, scrollTarget: nil, preparing: nil)
     }
 
     func goToEnclosingFolder() {
@@ -537,24 +623,92 @@ final class BrowserModel: ObservableObject {
         let child = currentURL
         let parent = Self.normalize(child.deletingLastPathComponent())
         guard parent.path != child.path else { return }
-        navigate(to: parent)
-        guard currentURL.path == parent.path else { return }
-        if displayedItems.contains(where: { $0.id == child }) {
-            selection = [child]
-            selectionAnchor = child
-            keyboardScrollTarget = child
-        }
+        beginNavigation(
+            to: parent,
+            history: .push(record: true),
+            selecting: [child],
+            scrollTarget: child,
+            preparing: nil
+        )
     }
 
     func showInEnclosingFolder(_ item: FileItem) {
         let parent = Self.normalize(item.url.deletingLastPathComponent())
         if currentURL.path != parent.path {
-            navigate(to: parent)
-        }
-        if displayedItems.contains(where: { $0.id == item.id }) {
+            beginNavigation(
+                to: parent,
+                history: .push(record: true),
+                selecting: [item.id],
+                scrollTarget: item.id,
+                preparing: nil
+            )
+        } else if displayedItems.contains(where: { $0.id == item.id }) {
             selection = [item.id]
             selectionAnchor = item.id
             keyboardScrollTarget = item.id
+        }
+    }
+
+    private func beginNavigation(
+        to target: URL,
+        history: NavigationHistoryIntent,
+        selecting: Set<URL>?,
+        scrollTarget: URL?,
+        preparing: (() -> Void)?
+    ) {
+        let hidden = showHidden
+        let order = sortOrder
+        let generation = nextDirectoryLoadGeneration()
+        isLoadingDirectory = true
+        directoryLoadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let newItems = try await self.loadDirectory(target, showHidden: hidden, sortOrder: order)
+                guard !Task.isCancelled, self.isCurrentDirectoryLoad(generation) else { return }
+                self.isLoadingDirectory = false
+                switch history {
+                case .push(let record):
+                    if record {
+                        self.backStack.append(self.currentURL)
+                        self.forwardStack.removeAll()
+                    }
+                case .back:
+                    if self.backStack.last?.path == target.path {
+                        self.backStack.removeLast()
+                    }
+                    self.forwardStack.append(self.currentURL)
+                case .forward:
+                    if self.forwardStack.last?.path == target.path {
+                        self.forwardStack.removeLast()
+                    }
+                    self.backStack.append(self.currentURL)
+                }
+                preparing?()
+                self.applyNavigation(to: target, items: newItems)
+                self.applyNavigationSelection(newItems, selecting: selecting, scrollTarget: scrollTarget)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled, self.isCurrentDirectoryLoad(generation) else { return }
+                self.isLoadingDirectory = false
+                self.errorMessage = self.friendlyMessage(for: error, url: target)
+            }
+        }
+    }
+
+    private func applyNavigationSelection(_ newItems: [FileItem], selecting: Set<URL>?, scrollTarget: URL?) {
+        guard let selecting, !selecting.isEmpty else {
+            if let scrollTarget, newItems.contains(where: { $0.id == scrollTarget }) {
+                keyboardScrollTarget = scrollTarget
+            }
+            return
+        }
+        let visible = selecting.intersection(Set(newItems.map(\.id)))
+        if !visible.isEmpty {
+            selection = visible
+            selectionAnchor = visible.sorted { $0.path < $1.path }.first
+            keyboardScrollTarget = scrollTarget ?? selectionAnchor
+        } else if let scrollTarget, newItems.contains(where: { $0.id == scrollTarget }) {
+            keyboardScrollTarget = scrollTarget
         }
     }
 
@@ -725,15 +879,31 @@ final class BrowserModel: ObservableObject {
     }
 
     private func updateGoToFolderSuggestions() {
+        goToSuggestionsTask?.cancel()
         let raw = goToFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else {
             goToFolderSuggestions = []
             return
         }
+        let homePath = homeFolderURL.path
+        goToSuggestionsTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 70_000_000)
+            guard !Task.isCancelled else { return }
+            let results = await Task.detached(priority: .userInitiated) {
+                Self.computeGoToFolderSuggestions(raw: raw, homePath: homePath)
+            }.value
+            guard !Task.isCancelled, let self,
+                  self.goToFolderPath.trimmingCharacters(in: .whitespacesAndNewlines) == raw,
+                  self.isShowingGoToFolder || self.isShowingGoPanel else { return }
+            self.goToFolderSuggestions = results
+        }
+    }
 
+    /// Computes Go to Folder autocomplete suggestions off the main thread.
+    nonisolated private static func computeGoToFolderSuggestions(raw: String, homePath: String) -> [String] {
         let expanded = (raw as NSString).expandingTildeInPath
         let isAbsolute = expanded.hasPrefix("/")
-        let basePath = isAbsolute ? expanded : homeFolderURL.path + "/" + expanded
+        let basePath = isAbsolute ? expanded : homePath + "/" + expanded
         let hadTilde = raw.hasPrefix("~")
         // expandingTildeInPath may drop a trailing slash, so trust what the user typed.
         let hasTrailingSlash = raw.hasSuffix("/")
@@ -750,11 +920,9 @@ final class BrowserModel: ObservableObject {
 
         let directoryURL = URL(fileURLWithPath: directoryPath.isEmpty ? "/" : directoryPath, isDirectory: true)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directoryURL.path) else {
-            goToFolderSuggestions = []
-            return
+            return []
         }
 
-        let homePrefix = homeFolderURL.path
         let abbreviateHome = hadTilde || !isAbsolute
         let lowerPrefix = namePrefix.lowercased()
         var results: [String] = []
@@ -768,15 +936,15 @@ final class BrowserModel: ObservableObject {
                 continue
             }
             var suggestion = fullPath
-            if abbreviateHome && fullPath.hasPrefix(homePrefix) {
-                suggestion = "~" + String(fullPath.dropFirst(homePrefix.count))
+            if abbreviateHome && fullPath.hasPrefix(homePath) {
+                suggestion = "~" + String(fullPath.dropFirst(homePath.count))
             }
             if suggestion == raw { continue }
             results.append(suggestion)
         }
 
         results.sort { $0.localizedStandardCompare($1) == .orderedAscending }
-        goToFolderSuggestions = Array(results.prefix(8))
+        return Array(results.prefix(8))
     }
 
     // MARK: - Sorting
@@ -784,7 +952,21 @@ final class BrowserModel: ObservableObject {
     private func resort() {
         // Recents keeps its recency ordering instead of column sorting.
         guard !isRecentsActive else { return }
-        items = items.sorted(using: sortOrder)
+        resortTask?.cancel()
+        resortGeneration += 1
+        let generation = resortGeneration
+        let snapshot = items
+        let order = sortOrder
+        resortTask = Task { @MainActor [weak self] in
+            let sorted = await Task.detached(priority: .userInitiated) {
+                snapshot.sorted(using: order)
+            }.value
+            guard !Task.isCancelled, let self, self.resortGeneration == generation else { return }
+            // Discard the result if the folder contents changed while sorting.
+            guard self.items.count == snapshot.count,
+                  zip(self.items, snapshot).allSatisfy({ $0.id == $1.id }) else { return }
+            self.items = sorted
+        }
     }
 
     func toggleSort(_ field: SortField) {
@@ -969,12 +1151,7 @@ final class BrowserModel: ObservableObject {
             let newURL = Self.normalize(try service.rename(url, to: trimmed))
             registerUndo("Rename", .rename(from: url, to: newURL))
             renameRecentPaths(from: [url], to: [newURL])
-            reloadPreservingSelection()
-            if displayedItems.contains(where: { $0.id == newURL }) {
-                selection = [newURL]
-                selectionAnchor = newURL
-                keyboardScrollTarget = newURL
-            }
+            reloadPreservingSelection(selecting: [newURL])
         } catch {
             errorMessage = friendlyMessage(for: error, url: url)
         }
@@ -999,13 +1176,7 @@ final class BrowserModel: ObservableObject {
             if !createdURLs.isEmpty {
                 self.registerUndo("Duplicate", .removeCreated(urls: createdURLs))
             }
-            self.reloadPreservingSelection()
-            let visibleCreated = Set(createdURLs).intersection(Set(self.displayedItems.map(\.id)))
-            if !visibleCreated.isEmpty {
-                self.selection = visibleCreated
-                self.selectionAnchor = visibleCreated.sorted { $0.path < $1.path }.first
-                self.keyboardScrollTarget = self.selectionAnchor
-            }
+            self.reloadPreservingSelection(selecting: Set(createdURLs))
             self.finishOperation()
         }
     }
@@ -1601,14 +1772,7 @@ final class BrowserModel: ObservableObject {
                 renameRecentPaths(from: records.map(\.source), to: records.map(\.destination))
             }
         }
-        let movedIDs = Set(records.map { Self.normalize($0.destination) })
-        reloadPreservingSelection()
-        let visible = movedIDs.intersection(Set(displayedItems.map(\.id)))
-        if !visible.isEmpty {
-            selection = visible
-            selectionAnchor = visible.sorted { $0.path < $1.path }.first
-            keyboardScrollTarget = selectionAnchor
-        }
+        reloadPreservingSelection(selecting: Set(records.map { Self.normalize($0.destination) }))
     }
 
     private func runDuplicate(urls: [URL]) async -> [URL] {
@@ -1868,18 +2032,11 @@ final class BrowserModel: ObservableObject {
 
     private func applyHistoryOutcome(_ outcome: UndoOutcome) {
         var isDirectory: ObjCBool = false
+        let restoredIDs = Set(outcome.restored.map(Self.normalize))
         if FileManager.default.fileExists(atPath: currentURL.path, isDirectory: &isDirectory), isDirectory.boolValue {
-            reloadPreservingSelection()
+            reloadPreservingSelection(selecting: restoredIDs)
         } else {
             navigate(to: homeFolderURL)
-        }
-
-        let restoredIDs = Set(outcome.restored.map(Self.normalize))
-        let visible = restoredIDs.intersection(Set(displayedItems.map(\.id)))
-        if !visible.isEmpty {
-            selection = visible
-            selectionAnchor = visible.sorted { $0.path < $1.path }.first
-            keyboardScrollTarget = selectionAnchor
         }
     }
 

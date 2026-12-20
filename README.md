@@ -151,6 +151,7 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 - **Command Line Tools quirk:** SwiftUI’s `@State` is a macro whose plugin ships only with full Xcode. To keep the project buildable with just the Command Line Tools, the app avoids `@State`/`@Entry`/`@Animatable` and uses `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `@FocusState` plus a tiny `LocalState` observable box. With full Xcode installed you could switch those back to `@State` if preferred.
 - **URL normalization:** directory URLs are normalized to `file:///path` (no trailing slash) so selection IDs compare reliably across `contentsOfDirectory`, watcher reloads and search results.
 - **Click responsiveness:** rows use a simultaneous single-tap gesture for selection and a separate double-tap gesture to open, so single-click selection happens immediately instead of waiting for the double-click timeout.
+- **Performance:** directory listings, navigation loads, watcher reloads, sorting and Go to Folder suggestions run off the main thread with generation-based cancellation (stale results are discarded, so rapid navigation never blocks or flashes wrong contents). Column view ancestor listings load asynchronously too. Finder icons are cached by UTType for regular files/folders (path-cached only for packages/symlinks), Quick Look thumbnails are limited to 4 concurrent cancellable requests, and row frame tracking for drag/marquee selection is kept outside SwiftUI state so scrolling doesn’t re-render the whole file area.
 
 ## Known limitations & roadmap
 

@@ -5,20 +5,31 @@ struct FileAreaView: View {
     @EnvironmentObject private var model: BrowserModel
     @FocusState.Binding var fileAreaFocused: Bool
     @StateObject private var marquee = MarqueeState()
-    @StateObject private var itemFrames = LocalState<[URL: CGRect]>([:])
+    @StateObject private var frameStore = ItemFrameStore()
 
     var body: some View {
         ZStack {
             // Invisible AppKit drag source: starts a multi-file dragging session when a drag
             // begins on a selected row/cell (see FileDragSource.swift).
-            FileDragSourceOverlay(model: model, framesProvider: { itemFrames.value })
+            FileDragSourceOverlay(model: model, framesProvider: { frameStore.frames })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
 
             if model.viewMode == .column {
                 ColumnView(model: model, fileAreaFocused: $fileAreaFocused)
             } else if model.displayedItems.isEmpty {
-                EmptyStateView()
+                if model.isLoadingDirectory {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Loading…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    EmptyStateView()
+                }
             } else if model.viewMode == .list {
                 FileListView(fileAreaFocused: $fileAreaFocused)
             } else {
@@ -51,9 +62,7 @@ struct FileAreaView: View {
         .background(Color.clear)
         .coordinateSpace(.named(FileAreaCoordinateSpace.name))
         .onPreferenceChange(ItemFramesPreferenceKey.self) { frames in
-            DispatchQueue.main.async {
-                itemFrames.value = frames
-            }
+            frameStore.frames = frames
         }
         .simultaneousGesture(marqueeGesture)
         .focusable()
@@ -174,7 +183,7 @@ struct FileAreaView: View {
             let start = value.startLocation
             // A drag that starts on a file row or icon cell belongs to that item (drag & drop,
             // tap gestures), not to rubber-band selection.
-            let startedOnItem = itemFrames.value.values.contains { frame in
+            let startedOnItem = frameStore.frames.values.contains { frame in
                 frame.insetBy(dx: -1, dy: -1).contains(start)
             }
             if startedOnItem { return }
@@ -204,7 +213,7 @@ struct FileAreaView: View {
     }
 
     private func applyMarqueeSelection(in rect: CGRect) {
-        let hits = itemFrames.value.filter { $0.value.intersects(rect) }.map(\.key)
+        let hits = frameStore.frames.filter { $0.value.intersects(rect) }.map(\.key)
         let newSelection = marquee.baseSelection.union(hits)
         guard newSelection != model.selection else { return }
         // Anchor to the first selected item in display order so keyboard navigation continues from there.
