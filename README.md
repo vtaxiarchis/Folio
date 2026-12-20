@@ -8,6 +8,16 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 
 > **Status:** v0.1 working vertical slice. It browses the real file system with the core view, navigation and a first set of file operations. Many Finder features are still on the roadmap below.
 
+## Screenshots
+
+**Icon view**
+
+![Folio icon view](docs/screenshot-icons.png)
+
+**Column view**
+
+![Folio column view](docs/screenshot-columns.png)
+
 ## Features
 
 - **Modern macOS design** — on macOS 26+ Folio uses Liquid Glass for the breadcrumb path, search field, status bar, empty-state tiles, popups and buttons (`glassEffect`, `.buttonStyle(.glass)` / `.glassProminent`); on macOS 14–15 it falls back to matching materials, gradients and shadows. Selections use tinted continuous-corner highlights with subtle borders and shadows, over a soft accent-tinted backdrop.
