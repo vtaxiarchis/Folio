@@ -200,9 +200,8 @@ private struct SidebarRow: View {
         )
         .overlay(
             Capsule(style: .continuous)
-                .strokeBorder(rowBorder, lineWidth: dropState.value ? 1.3 : 0.75)
+                .strokeBorder(rowBorder, lineWidth: dropState.value ? 1.3 : 0)
         )
-        .shadow(color: Color.accentColor.opacity(isSelected ? 0.32 : 0), radius: 5, x: 0, y: 2)
         .contentShape(Capsule(style: .continuous))
         .onHover { hoverState.value = $0 }
         .onDrop(of: [.fileURL, .url], isTargeted: $dropState.value) { providers in
@@ -222,13 +221,9 @@ private struct SidebarRow: View {
 
     private var rowBackground: AnyShapeStyle {
         if isSelected {
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [Color.accentColor, Color.accentColor.opacity(0.84)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            // Solid accent fill with no glow/gradient keeps the selection pill crisp-edged
+            // like a native sidebar button in both light and dark appearances.
+            return AnyShapeStyle(Color.accentColor)
         }
         if dropState.value {
             return AnyShapeStyle(Color.accentColor.opacity(0.22))
@@ -241,7 +236,6 @@ private struct SidebarRow: View {
 
     private var rowBorder: Color {
         if dropState.value { return Color.accentColor.opacity(0.85) }
-        if isSelected { return Color.white.opacity(0.18) }
         return Color.clear
     }
 }
