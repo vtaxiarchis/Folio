@@ -1,26 +1,62 @@
 import SwiftUI
 
+/// Tracks the delayed appearance of the operation progress card.
+@MainActor
+private final class ProgressOverlayVisibility: ObservableObject {
+    @Published var visible = false
+    private var currentID: UUID?
+    private var showWorkItem: DispatchWorkItem?
+
+    func prepare(id: UUID) {
+        guard currentID != id else { return }
+        currentID = id
+        visible = false
+        showWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            withAnimation(.easeOut(duration: 0.18)) {
+                self?.visible = true
+            }
+        }
+        showWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
+    }
+
+    func cancel() {
+        showWorkItem?.cancel()
+        showWorkItem = nil
+        currentID = nil
+        visible = false
+    }
+}
+
 /// Floating progress card shown while a long copy, move, duplicate or trash operation is running.
 /// It appears only after a short delay so quick operations never flash a progress panel.
 struct OperationProgressOverlay: View {
     let progress: OperationProgressState
-    @StateObject private var visible = LocalState(false)
+    @StateObject private var visibility = ProgressOverlayVisibility()
 
     var body: some View {
-        Group {
-            if visible.value {
+        ZStack {
+            // Keep a non-empty base view so `.onAppear`/`.onChange` run even while the card is
+            // hidden behind the 350 ms delay (an empty conditional Group never fires them).
+            Color.clear
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+            if visibility.visible {
                 card
                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
             }
         }
-        .task(id: progress.id) {
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
-                visible.value = true
-            }
+        .onAppear {
+            visibility.prepare(id: progress.id)
         }
-        .allowsHitTesting(visible.value)
+        .onChange(of: progress.id) { _, newID in
+            visibility.prepare(id: newID)
+        }
+        .onDisappear {
+            visibility.cancel()
+        }
+        .allowsHitTesting(visibility.visible)
     }
 
     private var card: some View {
