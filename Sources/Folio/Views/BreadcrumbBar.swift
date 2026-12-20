@@ -31,7 +31,9 @@ struct BreadcrumbBar: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
-        .padding(.horizontal, 12)
+        // Same 5 pt inset on every side so the first/last folder pill sits concentrically
+        // inside the outer capsule, like a native toolbar button.
+        .padding(.horizontal, 5)
         .padding(.vertical, 5)
         // Dark, neutral glass capsule (no accent tint) so the full path stands out clearly.
         .folioGlass(

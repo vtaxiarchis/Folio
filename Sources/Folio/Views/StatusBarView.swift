@@ -34,6 +34,12 @@ struct StatusBarView: View {
                 }
                 .help(volume.helpText)
             }
+            if model.showHidden {
+                Label("Hidden files shown", systemImage: "eye")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             // Always show the permission state: an action pill when access is missing and a
             // green status pill when Full Disk Access is granted (clicking shows the details).
             Button {
@@ -63,14 +69,11 @@ struct StatusBarView: View {
                     ? "Full Disk Access is enabled — Folio can browse every folder without per-folder prompts"
                     : "Grant Full Disk Access so Folio can browse every folder without per-folder prompts"
             )
-            if model.showHidden {
-                Label("Hidden files shown", systemImage: "eye")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
         }
-        .padding(.horizontal, 14)
+        // The green pill is the trailing edge button; keep the same 6 pt gap above, below
+        // and to its right so the inner pill is concentric with the outer capsule.
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
         .padding(.vertical, 6)
         .folioGlass(in: Capsule())
         .padding(.horizontal, 12)

@@ -91,7 +91,7 @@ struct GoPanelView: View {
                 .help("Clear path")
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

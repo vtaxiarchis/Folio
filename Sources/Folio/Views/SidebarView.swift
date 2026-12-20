@@ -173,7 +173,6 @@ private struct SidebarRow: View {
                 }
                 .padding(.vertical, 3)
                 .padding(.leading, 6)
-                .padding(.trailing, location.isEjectable ? 2 : 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -185,15 +184,19 @@ private struct SidebarRow: View {
                 } label: {
                     Image(systemName: "eject")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 24, height: 24)
+                        // 20×22 inside a 22 pt row leaves the same ~5.5 pt visual margin
+                        // above, below and to the right of the glyph.
+                        .frame(width: 20, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(isSelected ? AnyShapeStyle(Color.white.opacity(0.92)) : AnyShapeStyle(Color.secondary))
                 .help("Eject “\(location.title)”")
-                .padding(.trailing, 7)
             }
         }
+        // The row highlight wraps the edge eject button with an even right inset.
+        .padding(.trailing, location.isEjectable ? 1 : 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(rowBackground)

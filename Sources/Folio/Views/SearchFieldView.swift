@@ -36,7 +36,7 @@ struct SearchFieldView: View {
                 .help("Clear search")
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .folioGlass(in: Capsule(), interactive: true)
         .overlay(
