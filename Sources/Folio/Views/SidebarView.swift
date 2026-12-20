@@ -195,14 +195,14 @@ private struct SidebarRow: View {
             }
         }
         .background(
-            Capsule(style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(rowBackground)
         )
         .overlay(
-            Capsule(style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(rowBorder, lineWidth: dropState.value ? 1.3 : 0)
         )
-        .contentShape(Capsule(style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .onHover { hoverState.value = $0 }
         .onDrop(of: [.fileURL, .url], isTargeted: $dropState.value) { providers in
             guard !BrowserModel.isRecents(location.url) else { return false }
