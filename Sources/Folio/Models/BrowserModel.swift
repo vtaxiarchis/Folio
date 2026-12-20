@@ -593,21 +593,26 @@ final class BrowserModel: ObservableObject {
             .volumeIsInternalKey,
         ]
         let values = try? currentURL.resourceValues(forKeys: keys)
-        let available = values?.volumeAvailableCapacityForImportantUsage
-            ?? Int64(values?.volumeAvailableCapacity ?? 0)
+        // External volumes (and disk images) can report 0 for the important-usage capacity
+        // and omit `volumeIsInternal`; fall back to the regular available capacity and the
+        // mount location so their free-space widget still works.
+        let importantAvailable = values?.volumeAvailableCapacityForImportantUsage ?? 0
+        let regularAvailable = Int64(values?.volumeAvailableCapacity ?? 0)
+        let available = max(importantAvailable, regularAvailable)
         let total = Int64(values?.volumeTotalCapacity ?? 0)
-        if let capacity = values?.volumeAvailableCapacityForImportantUsage {
-            freeSpaceText = "\(ByteCountFormatter.string(fromByteCount: capacity, countStyle: .file)) available"
+        if available > 0 {
+            freeSpaceText = "\(ByteCountFormatter.string(fromByteCount: available, countStyle: .file)) available"
         } else {
             freeSpaceText = ""
         }
-        if total > 0, available >= 0 {
+        if total > 0, available > 0 {
             let name = values?.volumeName ?? FileManager.default.displayName(atPath: currentURL.path)
+            let isInternal = values?.volumeIsInternal ?? !currentURL.path.hasPrefix("/Volumes/")
             volumeSpace = VolumeSpaceInfo(
                 name: name,
                 totalBytes: total,
-                availableBytes: max(0, available),
-                isInternal: values?.volumeIsInternal ?? true
+                availableBytes: available,
+                isInternal: isInternal
             )
         } else {
             volumeSpace = nil
