@@ -87,6 +87,21 @@ final class BrowserModel: ObservableObject {
         URL(fileURLWithPath: url.path).standardizedFileURL.path == trashURL.path
     }
 
+    /// The user's iCloud Drive root (`~/Library/Mobile Documents/com~apple~CloudDocs`).
+    static var iCloudDriveRootURL: URL {
+        URL(fileURLWithPath: FileManager.default.homeDirectoryForCurrentUser.path)
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Mobile Documents", isDirectory: true)
+            .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+            .standardizedFileURL
+    }
+
+    static func isInsideICloudDrive(_ url: URL) -> Bool {
+        let path = URL(fileURLWithPath: url.path).standardizedFileURL.path
+        let root = iCloudDriveRootURL.path
+        return path == root || path.hasPrefix(root + "/")
+    }
+
     private let service = FileSystemService()
     private let defaults = UserDefaults.standard
 
@@ -764,17 +779,14 @@ final class BrowserModel: ObservableObject {
         navigate(to: URL(fileURLWithPath: "/Network", isDirectory: true))
     }
 
+    var isInICloudDrive: Bool {
+        Self.isInsideICloudDrive(currentURL)
+    }
+
     var isICloudDriveAvailable: Bool {
         guard hasFullDiskAccess else { return false }
         var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: iCloudDriveURL.path, isDirectory: &isDirectory) && isDirectory.boolValue
-    }
-
-    private var iCloudDriveURL: URL {
-        homeFolderURL
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Mobile Documents", isDirectory: true)
-            .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+        return FileManager.default.fileExists(atPath: Self.iCloudDriveRootURL.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     func goToICloudDrive() {
@@ -782,7 +794,7 @@ final class BrowserModel: ObservableObject {
             errorMessage = "iCloud Drive isn’t available. Enable Full Disk Access and make sure iCloud Drive is set up in System Settings."
             return
         }
-        navigate(to: iCloudDriveURL)
+        navigate(to: Self.iCloudDriveRootURL)
     }
 
     func recentFolderTitle(_ url: URL) -> String {

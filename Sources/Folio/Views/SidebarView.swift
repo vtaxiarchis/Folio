@@ -40,7 +40,10 @@ struct SidebarView: View {
     }
 
     private func isCurrent(_ location: SidebarLocation) -> Bool {
-        model.currentURL.path == location.url.standardizedFileURL.path
+        if location.id == "icloud" {
+            return model.isInICloudDrive
+        }
+        return model.currentURL.path == location.url.standardizedFileURL.path
     }
 
     private var favorites: [SidebarLocation] {
@@ -54,10 +57,10 @@ struct SidebarView: View {
         // Only probe iCloud Drive once Full Disk Access is granted: touching the iCloud folder
         // before that triggers a macOS per-folder permission prompt at launch.
         if model.hasFullDiskAccess {
-            let iCloudURL = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+            let iCloudURL = BrowserModel.iCloudDriveRootURL
             if fileManager.fileExists(atPath: iCloudURL.path) {
                 list.append(
-                    SidebarLocation(id: "icloud", title: "iCloud Drive", url: iCloudURL.standardizedFileURL, symbol: "icloud")
+                    SidebarLocation(id: "icloud", title: "iCloud Drive", url: iCloudURL, symbol: "icloud")
                 )
             }
         }

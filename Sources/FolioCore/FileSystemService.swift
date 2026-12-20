@@ -89,17 +89,39 @@ public struct FileSystemService: Sendable {
     public func makeItem(at url: URL) -> FileItem? {
         guard let values = try? url.resourceValues(forKeys: Self.resourceKeys) else { return nil }
         let name = values.name ?? url.lastPathComponent
-        let isDirectory = values.isDirectory ?? false
-        let isPackage = values.isPackage ?? false
+        var isDirectory = values.isDirectory ?? false
+        var isPackage = values.isPackage ?? false
+        let isSymlink = values.isSymbolicLink ?? false
+        // Treat symlinks/aliases to folders (e.g. Desktop and Documents inside iCloud Drive) as
+        // browsable folders, matching Finder; symlinks to files stay non-browsable items.
+        if isSymlink && !isDirectory,
+           let targetValues = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]) {
+            isDirectory = targetValues.isDirectory ?? false
+            isPackage = targetValues.isPackage ?? false
+        }
         // Normalize so directory URLs from different APIs compare equal as selection IDs.
         let normalizedURL = URL(fileURLWithPath: url.path).standardizedFileURL
+        var isHidden = (values.isHidden ?? false) || name.hasPrefix(".")
+        // Finder shows Desktop and Documents inside iCloud Drive as folders even though macOS
+        // flags those symlinks as hidden; keep them visible and undimmed there.
+        if isSymlink && isHidden && (name == "Desktop" || name == "Documents") {
+            let parentPath = url.deletingLastPathComponent().standardizedFileURL.path
+            let iCloudRoot = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library", isDirectory: true)
+                .appendingPathComponent("Mobile Documents", isDirectory: true)
+                .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+                .standardizedFileURL.path
+            if parentPath == iCloudRoot {
+                isHidden = false
+            }
+        }
         return FileItem(
             url: normalizedURL,
             name: name,
             isDirectory: isDirectory,
             isPackage: isPackage,
-            isHidden: (values.isHidden ?? false) || name.hasPrefix("."),
-            isSymlink: values.isSymbolicLink ?? false,
+            isHidden: isHidden,
+            isSymlink: isSymlink,
             size: isDirectory ? nil : Int64(values.fileSize ?? 0),
             modificationDate: values.contentModificationDate,
             creationDate: values.creationDate,

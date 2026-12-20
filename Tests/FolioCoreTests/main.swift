@@ -374,6 +374,23 @@ run("copyItemWithProgress copies recursively and reports cumulative progress") {
     check(recorder.names.contains { $0 == "small.txt" }, "reported the current file name")
 }
 
+run("makeItem treats symlinks to folders as browsable folders") { f in
+    let target = try f.mkdir("Target")
+    let link = f.root.appendingPathComponent("TargetLink")
+    try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "Target")
+    let item = f.service.makeItem(at: link)
+    check(item?.isSymlink == true, "symlink flag preserved")
+    check(item?.isDirectory == true, "symlink to directory reports directory")
+    check(item?.isBrowsableFolder == true, "symlink to directory is browsable")
+    check(FileManager.default.fileExists(atPath: target.path), "target remains")
+
+    _ = try f.write("file.txt")
+    let fileLink = f.root.appendingPathComponent("FileLink")
+    try FileManager.default.createSymbolicLink(atPath: fileLink.path, withDestinationPath: "file.txt")
+    let fileItem = f.service.makeItem(at: fileLink)
+    check(fileItem?.isBrowsableFolder == false, "symlink to file is not browsable")
+}
+
 // MARK: - Summary
 
 print("\n\(passed) checks passed, \(failed) failed")

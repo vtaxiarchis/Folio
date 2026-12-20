@@ -101,6 +101,26 @@ struct BreadcrumbBar: View {
         if model.isTrashActive {
             return [BreadcrumbItem(title: "Trash", url: BrowserModel.trashURL)]
         }
+        if model.isInICloudDrive {
+            let root = BrowserModel.iCloudDriveRootURL
+            let rootPath = root.path
+            let currentPath = URL(fileURLWithPath: model.currentURL.path).standardizedFileURL.path
+            var result = [BreadcrumbItem(title: "iCloud Drive", url: root)]
+            if currentPath != rootPath, currentPath.hasPrefix(rootPath + "/") {
+                let relative = currentPath.dropFirst(rootPath.count + 1)
+                var accumulated = rootPath
+                for part in relative.split(separator: "/").map(String.init) {
+                    accumulated += "/" + part
+                    result.append(
+                        BreadcrumbItem(
+                            title: FileManager.default.displayName(atPath: accumulated),
+                            url: URL(fileURLWithPath: accumulated)
+                        )
+                    )
+                }
+            }
+            return result
+        }
         let path = model.currentURL.path
         let root = URL(fileURLWithPath: "/")
         if path == "/" {
