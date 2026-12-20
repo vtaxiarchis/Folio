@@ -43,6 +43,7 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Live updates** — the current directory is watched, so changes made elsewhere appear automatically.
 - **Hidden files toggle** (`⇧⌘.`), persisted view mode, sort order and last visited folder.
 - **One-time Full Disk Access popup** — explains the permission, opens System Settings straight to the Full Disk Access pane, detects when access is granted (without a restart), dismisses itself and reloads; after that Folio can browse every folder without per-folder macOS prompts. See [Permissions](#permissions--full-disk-access).
+- **Status bar disk usage** — alongside the item/selection summary and Full Disk Access status pill, the status bar shows the current volume (disk icon + name), a compact free-space bar (green, turning orange/red when space is low) and the free-space amount, with a tooltip showing free vs. total capacity and percentage.
 - **Error handling** — friendly alerts for permissions, missing files, invalid names and name collisions.
 
 ## Keyboard shortcuts

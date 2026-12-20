@@ -171,6 +171,7 @@ final class BrowserModel: ObservableObject {
     @Published var searchFocusRequest = 0
     @Published var keyboardScrollTarget: URL?
     @Published private(set) var freeSpaceText = ""
+    @Published private(set) var volumeSpace: VolumeSpaceInfo?
     @Published private(set) var volumesRevision = 0
 
     // MARK: - Undo / Redo
@@ -353,9 +354,6 @@ final class BrowserModel: ObservableObject {
                 detail = "Folder"
             }
             text += "  —  \(detail)"
-        }
-        if !freeSpaceText.isEmpty {
-            text += "  •  \(freeSpaceText)"
         }
         return text
     }
@@ -584,13 +582,35 @@ final class BrowserModel: ObservableObject {
     private func updateFreeSpace() {
         if isRecentsActive {
             freeSpaceText = ""
+            volumeSpace = nil
             return
         }
-        let values = try? currentURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        let keys: Set<URLResourceKey> = [
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey,
+            .volumeTotalCapacityKey,
+            .volumeNameKey,
+            .volumeIsInternalKey,
+        ]
+        let values = try? currentURL.resourceValues(forKeys: keys)
+        let available = values?.volumeAvailableCapacityForImportantUsage
+            ?? Int64(values?.volumeAvailableCapacity ?? 0)
+        let total = Int64(values?.volumeTotalCapacity ?? 0)
         if let capacity = values?.volumeAvailableCapacityForImportantUsage {
             freeSpaceText = "\(ByteCountFormatter.string(fromByteCount: capacity, countStyle: .file)) available"
         } else {
             freeSpaceText = ""
+        }
+        if total > 0, available >= 0 {
+            let name = values?.volumeName ?? FileManager.default.displayName(atPath: currentURL.path)
+            volumeSpace = VolumeSpaceInfo(
+                name: name,
+                totalBytes: total,
+                availableBytes: max(0, available),
+                isInternal: values?.volumeIsInternal ?? true
+            )
+        } else {
+            volumeSpace = nil
         }
     }
 

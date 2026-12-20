@@ -15,6 +15,25 @@ struct StatusBarView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if let volume = model.volumeSpace {
+                HStack(spacing: 6) {
+                    Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(volume.name)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    VolumeSpaceBar(fraction: volume.freeFraction)
+                        .frame(width: 58, height: 6)
+                    Text(volume.freeText)
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .help(volume.helpText)
+            }
             // Always show the permission state: an action pill when access is missing and a
             // green status pill when Full Disk Access is granted (clicking shows the details).
             Button {
@@ -75,5 +94,32 @@ struct StatusBarView: View {
 
     private var permissionTint: Color {
         model.hasFullDiskAccess ? .green : .accentColor
+    }
+}
+
+/// Compact free-space bar for the volume currently shown in the status bar.
+private struct VolumeSpaceBar: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            let clamped = min(1, max(0, fraction))
+            let width = geometry.size.width * CGFloat(clamped)
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(Color.primary.opacity(0.14))
+                Capsule(style: .continuous)
+                    .fill(fillColor)
+                    .frame(width: clamped > 0 ? max(4, width) : 0)
+            }
+        }
+        .accessibilityLabel("Free space")
+        .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
+    }
+
+    private var fillColor: Color {
+        if fraction <= 0.05 { return .red }
+        if fraction <= 0.15 { return .orange }
+        return .green
     }
 }
