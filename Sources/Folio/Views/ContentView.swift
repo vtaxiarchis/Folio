@@ -179,6 +179,7 @@ struct ContentView: View {
             }
             .help("New Folder (⇧⌘N)")
             .disabled(model.isSearchActive)
+            .padding(.trailing, 8)
 
             SearchFieldView(searchFocused: $searchFocused)
         }
