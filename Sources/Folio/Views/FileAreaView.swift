@@ -33,8 +33,10 @@ struct FileAreaView: View {
                 }
             } else if model.viewMode == .list {
                 FileListView(fileAreaFocused: $fileAreaFocused, scrollStore: scrollStore)
-            } else {
+            } else if model.viewMode == .icons {
                 FileIconView(fileAreaFocused: $fileAreaFocused, scrollStore: scrollStore)
+            } else {
+                GalleryView(fileAreaFocused: $fileAreaFocused)
             }
 
             if let rect = marquee.rect {
@@ -110,7 +112,7 @@ struct FileAreaView: View {
                 model.goBack()
                 return .handled
             }
-            if model.viewMode == .icons {
+            if model.viewMode == .icons || model.viewMode == .gallery {
                 model.moveSelection(by: -1, extending: modifiers.contains(.shift))
                 return .handled
             }
@@ -126,7 +128,7 @@ struct FileAreaView: View {
                 model.goForward()
                 return .handled
             }
-            if model.viewMode == .icons {
+            if model.viewMode == .icons || model.viewMode == .gallery {
                 model.moveSelection(by: 1, extending: modifiers.contains(.shift))
                 return .handled
             }
@@ -197,6 +199,8 @@ struct FileAreaView: View {
     }
 
     private func handleMarqueeChanged(_ value: DragGesture.Value) {
+        // Gallery view is driven by the preview, inspector and bottom thumbnail strip instead.
+        guard model.viewMode != .gallery else { return }
         if marquee.startPoint == nil {
             let start = value.startLocation
             // A drag that starts on a file row or icon cell belongs to that item (drag & drop,

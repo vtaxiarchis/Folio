@@ -8,6 +8,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
     case list
     case icons
     case column
+    case gallery
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
         case .list: return "List"
         case .icons: return "Icons"
         case .column: return "Columns"
+        case .gallery: return "Gallery"
         }
     }
 
@@ -24,6 +26,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
         case .list: return "list.bullet"
         case .icons: return "square.grid.2x2"
         case .column: return "rectangle.split.3x1"
+        case .gallery: return "photo.on.rectangle"
         }
     }
 }

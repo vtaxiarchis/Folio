@@ -267,6 +267,8 @@ struct FolioCommands: Commands {
                 .keyboardShortcut("2", modifiers: .command)
             Button("as Columns") { model?.viewMode = .column }
                 .keyboardShortcut("3", modifiers: .command)
+            Button("as Gallery") { model?.viewMode = .gallery }
+                .keyboardShortcut("4", modifiers: .command)
             Divider()
             Button("Show Hidden Files") { model?.showHidden.toggle() }
                 .keyboardShortcut(".", modifiers: [.command, .shift])

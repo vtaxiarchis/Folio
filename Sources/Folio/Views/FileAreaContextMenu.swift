@@ -66,6 +66,7 @@ struct FileAreaContextMenu: View {
             viewModeButton(.list)
             viewModeButton(.icons)
             viewModeButton(.column)
+            viewModeButton(.gallery)
             Divider()
             Toggle("Show Hidden Files", isOn: $model.showHidden)
         }
@@ -111,6 +112,7 @@ struct FileAreaContextMenu: View {
         case .list: return "as List"
         case .icons: return "as Icons"
         case .column: return "as Columns"
+        case .gallery: return "as Gallery"
         }
     }
 }
