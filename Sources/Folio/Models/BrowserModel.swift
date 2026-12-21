@@ -220,6 +220,7 @@ final class BrowserModel: ObservableObject {
     private var conflictResolutionContinuation: CheckedContinuation<ConflictResolution, Never>?
     private var defaultConflictDecision: ConflictDecision?
     private var operationTask: Task<Void, Never>?
+    private var operationToken: OperationCancellationToken?
     private var directoryLoadGeneration = 0
     private var directoryLoadTask: Task<Void, Never>?
     private var resortGeneration = 0
@@ -1563,6 +1564,7 @@ final class BrowserModel: ObservableObject {
     ) -> UUID {
         let id = UUID()
         defaultConflictDecision = nil
+        operationToken = OperationCancellationToken()
         operationProgress = OperationProgressState(
             id: id,
             title: title,
@@ -1582,7 +1584,8 @@ final class BrowserModel: ObservableObject {
         completedBytes: Int64? = nil,
         totalBytes: Int64? = nil,
         completedItems: Int? = nil,
-        totalItems: Int? = nil
+        totalItems: Int? = nil,
+        isCancelling: Bool? = nil
     ) {
         guard var progress = operationProgress, progress.id == id else { return }
         if let detail { progress.detail = detail }
@@ -1590,7 +1593,24 @@ final class BrowserModel: ObservableObject {
         if let totalBytes { progress.totalBytes = totalBytes }
         if let completedItems { progress.completedItems = completedItems }
         if let totalItems { progress.totalItems = totalItems }
+        if let isCancelling { progress.isCancelling = isCancelling }
         operationProgress = progress
+    }
+
+    /// Asks the running copy/move/duplicate/trash operation to stop after the current chunk.
+    /// Any partially copied item is removed, while already completed items keep their undo entry.
+    func cancelCurrentOperation() {
+        guard let token = operationToken, !token.isCancelled else { return }
+        token.cancel()
+        if let progress = operationProgress {
+            updateOperation(id: progress.id, isCancelling: true)
+        }
+        // If the operation is suspended on a collision dialog, dismiss it so the loop can exit.
+        if let continuation = conflictResolutionContinuation {
+            conflictResolutionContinuation = nil
+            conflictRequest = nil
+            continuation.resume(returning: ConflictResolution(decision: .skip, applyToAll: false))
+        }
     }
 
     private func finishOperation() {
@@ -1598,6 +1618,7 @@ final class BrowserModel: ObservableObject {
         conflictRequest = nil
         conflictResolutionContinuation = nil
         defaultConflictDecision = nil
+        operationToken = nil
         operationTask = nil
     }
 
@@ -1659,10 +1680,15 @@ final class BrowserModel: ObservableObject {
             usesBytes: true
         )
 
+        guard let token = operationToken else { return [] }
         let service = self.service
         let sizes: [Int64] = await Task.detached(priority: .userInitiated) {
-            candidates.map { service.totalBytes(of: $0) }
+            candidates.map { service.totalBytes(of: $0, shouldCancel: { token.isCancelled }) }
         }.value
+        if token.isCancelled {
+            updateOperation(id: operationID, isCancelling: true)
+            return []
+        }
         let totalBytes = sizes.reduce(0, +)
         updateOperation(
             id: operationID,
@@ -1675,6 +1701,7 @@ final class BrowserModel: ObservableObject {
         var completedItems = 0
 
         for (index, source) in candidates.enumerated() {
+            if token.isCancelled { break }
             let size = sizes[index]
             let candidateDestination = target.appendingPathComponent(source.lastPathComponent)
             var destination = candidateDestination
@@ -1689,6 +1716,7 @@ final class BrowserModel: ObservableObject {
                         destination: candidateDestination,
                         isMove: !copy
                     )
+                    if token.isCancelled { break }
                     switch resolution.decision {
                     case .skip:
                         baseBytes += size
@@ -1738,9 +1766,12 @@ final class BrowserModel: ObservableObject {
                     operationTitle: operationTitle,
                     baseBytes: baseBytes,
                     totalBytes: totalBytes,
-                    completedItems: completedItems
+                    completedItems: completedItems,
+                    token: token
                 )
                 records.append(TransferRecord(source: source, destination: destination))
+            } catch is CancellationError {
+                break
             } catch {
                 errorMessage = friendlyMessage(for: error, url: source)
             }
@@ -1765,7 +1796,8 @@ final class BrowserModel: ObservableObject {
         operationTitle: String,
         baseBytes: Int64,
         totalBytes: Int64,
-        completedItems: Int
+        completedItems: Int,
+        token: OperationCancellationToken
     ) async throws {
         let progressHandler: @Sendable (Int64, String?) -> Void = { [weak self] copied, fileName in
             Task { @MainActor [weak self] in
@@ -1790,12 +1822,14 @@ final class BrowserModel: ObservableObject {
                 try service.copyItemWithProgress(
                     from: source,
                     to: destination,
+                    shouldCancel: { token.isCancelled },
                     progress: progressHandler
                 )
             } else {
                 try service.moveItemWithProgress(
                     from: source,
                     to: destination,
+                    shouldCancel: { token.isCancelled },
                     progress: progressHandler
                 )
             }
@@ -1824,10 +1858,15 @@ final class BrowserModel: ObservableObject {
             totalItems: sources.count,
             usesBytes: true
         )
+        guard let token = operationToken else { return [] }
         let service = self.service
         let sizes: [Int64] = await Task.detached(priority: .userInitiated) {
-            sources.map { service.totalBytes(of: $0) }
+            sources.map { service.totalBytes(of: $0, shouldCancel: { token.isCancelled }) }
         }.value
+        if token.isCancelled {
+            updateOperation(id: operationID, isCancelling: true)
+            return []
+        }
         let totalBytes = sizes.reduce(0, +)
         updateOperation(
             id: operationID,
@@ -1839,6 +1878,7 @@ final class BrowserModel: ObservableObject {
         var baseBytes: Int64 = 0
         var completedItems = 0
         for (index, source) in sources.enumerated() {
+            if token.isCancelled { break }
             let destination = service.uniqueCopyURL(for: source)
             updateOperation(
                 id: operationID,
@@ -1856,9 +1896,12 @@ final class BrowserModel: ObservableObject {
                     operationTitle: "Duplicating",
                     baseBytes: baseBytes,
                     totalBytes: totalBytes,
-                    completedItems: completedItems
+                    completedItems: completedItems,
+                    token: token
                 )
                 createdURLs.append(Self.normalize(destination))
+            } catch is CancellationError {
+                break
             } catch {
                 errorMessage = friendlyMessage(for: error, url: source)
             }
@@ -1884,10 +1927,12 @@ final class BrowserModel: ObservableObject {
             totalItems: sources.count,
             usesBytes: false
         )
+        guard let token = operationToken else { return [] }
         let service = self.service
         var records: [TrashRecord] = []
         var completedItems = 0
         for source in sources {
+            if token.isCancelled { break }
             updateOperation(
                 id: operationID,
                 detail: "“\(source.lastPathComponent)”",

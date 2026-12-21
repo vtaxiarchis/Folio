@@ -422,7 +422,7 @@ public struct FileSystemService: Sendable {
     // MARK: - Progress-aware copy / move
 
     /// Total size in bytes of the regular files inside `url` (recursively for folders).
-    public func totalBytes(of url: URL) -> Int64 {
+    public func totalBytes(of url: URL, shouldCancel: (@Sendable () -> Bool)? = nil) -> Int64 {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return 0 }
         if !isDirectory.boolValue {
@@ -438,6 +438,7 @@ public struct FileSystemService: Sendable {
             errorHandler: { _, _ in true }
         ) else { return 0 }
         for case let fileURL as URL in enumerator {
+            if shouldCancel?() == true { break }
             guard let values = try? fileURL.resourceValues(forKeys: Set(keys)),
                   values.isRegularFile == true else { continue }
             total += Int64(values.fileSize ?? 0)
@@ -460,13 +461,15 @@ public struct FileSystemService: Sendable {
     }
 
     /// Copies a file or folder recursively (preserving metadata, xattrs, ACLs and symlinks) and
-    /// reports cumulative bytes copied plus the current file name.
+    /// reports cumulative bytes copied plus the current file name. If `shouldCancel` becomes
+    /// true the copy stops, the partial destination is removed, and `CancellationError` is thrown.
     public func copyItemWithProgress(
         from source: URL,
         to destination: URL,
+        shouldCancel: (@Sendable () -> Bool)? = nil,
         progress: (@Sendable (Int64, String?) -> Void)? = nil
     ) throws {
-        let context = CopyProgressContext(handler: progress)
+        let context = CopyProgressContext(handler: progress, shouldCancel: shouldCancel)
         let state = copyfile_state_alloc()
         defer { copyfile_state_free(state) }
 
@@ -489,6 +492,11 @@ public struct FileSystemService: Sendable {
             )
         }
         if result != 0 {
+            if shouldCancel?() == true {
+                // Never leave a half-copied item behind when the user cancels.
+                try? FileManager.default.removeItem(at: destination)
+                throw CancellationError()
+            }
             let code = errno
             throw NSError(
                 domain: NSPOSIXErrorDomain,
@@ -503,6 +511,7 @@ public struct FileSystemService: Sendable {
     public func moveItemWithProgress(
         from source: URL,
         to destination: URL,
+        shouldCancel: (@Sendable () -> Bool)? = nil,
         progress: (@Sendable (Int64, String?) -> Void)? = nil
     ) throws {
         let fileManager = FileManager.default
@@ -512,7 +521,7 @@ public struct FileSystemService: Sendable {
             try fileManager.moveItem(at: source, to: destination)
             return
         }
-        try copyItemWithProgress(from: source, to: destination, progress: progress)
+        try copyItemWithProgress(from: source, to: destination, shouldCancel: shouldCancel, progress: progress)
         do {
             try fileManager.removeItem(at: source)
         } catch {
@@ -539,11 +548,16 @@ public struct FileSystemService: Sendable {
 
 private final class CopyProgressContext: @unchecked Sendable {
     let handler: (@Sendable (Int64, String?) -> Void)?
+    let shouldCancel: (@Sendable () -> Bool)?
     var completedBytes: Int64 = 0
     private var lastReportTime = Date.distantPast
 
-    init(handler: (@Sendable (Int64, String?) -> Void)?) {
+    init(
+        handler: (@Sendable (Int64, String?) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
+    ) {
         self.handler = handler
+        self.shouldCancel = shouldCancel
     }
 
     func emit(_ bytes: Int64, fileName: String?, force: Bool) {
@@ -565,6 +579,7 @@ private let copyFileStatusCallback: @convention(c) (
 ) -> Int32 = { what, stage, state, src, _, ctx in
     guard let ctx, let state else { return COPYFILE_CONTINUE }
     let context = Unmanaged<CopyProgressContext>.fromOpaque(ctx).takeUnretainedValue()
+    if context.shouldCancel?() == true { return COPYFILE_QUIT }
     let fileName = src.map { URL(fileURLWithPath: String(cString: $0)).lastPathComponent }
 
     if what == COPYFILE_RECURSE_FILE {

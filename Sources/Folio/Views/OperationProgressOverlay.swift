@@ -33,6 +33,7 @@ private final class ProgressOverlayVisibility: ObservableObject {
 /// It appears only after a short delay so quick operations never flash a progress panel.
 struct OperationProgressOverlay: View {
     let progress: OperationProgressState
+    let onCancel: () -> Void
     @StateObject private var visibility = ProgressOverlayVisibility()
 
     var body: some View {
@@ -69,7 +70,7 @@ struct OperationProgressOverlay: View {
                     Text(progress.title)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
-                    Text(progress.detail.isEmpty ? "Working…" : progress.detail)
+                    Text(progress.isCancelling ? "Cancelling…" : (progress.detail.isEmpty ? "Working…" : progress.detail))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -105,6 +106,13 @@ struct OperationProgressOverlay: View {
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                Button(progress.isCancelling ? "Cancelling…" : "Cancel") {
+                    onCancel()
+                }
+                .controlSize(.small)
+                .folioGlassButton()
+                .disabled(progress.isCancelling)
+                .help("Stop this operation and remove any partially copied item")
             }
         }
         .padding(16)

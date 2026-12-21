@@ -80,7 +80,9 @@ struct ContentView: View {
         .background(WindowAccessor().frame(width: 0, height: 0))
         .overlay {
             if let progress = model.operationProgress {
-                OperationProgressOverlay(progress: progress)
+                OperationProgressOverlay(progress: progress) {
+                    model.cancelCurrentOperation()
+                }
             }
         }
         .environmentObject(model)

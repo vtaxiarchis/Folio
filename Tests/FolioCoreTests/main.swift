@@ -37,6 +37,23 @@ private final class ProgressRecorder: @unchecked Sendable {
     var names: [String?] = []
 }
 
+private final class CancellationFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func set() {
+        lock.lock()
+        value = true
+        lock.unlock()
+    }
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
 private final class Fixture {
     let root: URL
     let service = FileSystemService()
@@ -372,6 +389,37 @@ run("copyItemWithProgress copies recursively and reports cumulative progress") {
     expectEqual(recorder.values.last, 200_005)
     check(recorder.values.contains { $0 > 0 }, "reported intermediate progress")
     check(recorder.names.contains { $0 == "small.txt" }, "reported the current file name")
+}
+
+run("copyItemWithProgress cancels cleanly and removes the partial destination") { f in
+    let source = try f.mkdir("CancelSource")
+    _ = try f.write("big.bin", in: source, contents: String(repeating: "z", count: 2_000_000))
+    let destination = f.root.appendingPathComponent("CancelDestination")
+    let flag = CancellationFlag()
+    do {
+        try f.service.copyItemWithProgress(
+            from: source,
+            to: destination,
+            shouldCancel: { flag.isSet }
+        ) { _, _ in
+            flag.set()
+        }
+        check(false, "expected CancellationError")
+    } catch is CancellationError {
+        check(!FileManager.default.fileExists(atPath: destination.path), "partial destination removed")
+        check(FileManager.default.fileExists(atPath: source.path), "source remains intact")
+    } catch {
+        check(false, "unexpected error: \(error)")
+    }
+}
+
+run("totalBytes stops scanning when cancelled") { f in
+    let folder = try f.mkdir("CancelScan")
+    for index in 0..<20 {
+        _ = try f.write("file\(index).bin", in: folder, contents: String(repeating: "a", count: 100))
+    }
+    expectEqual(f.service.totalBytes(of: folder, shouldCancel: { true }), 0)
+    expectEqual(f.service.totalBytes(of: folder), 2000)
 }
 
 run("makeItem treats symlinks to folders as browsable folders") { f in
