@@ -13,6 +13,7 @@ enum FileListLayout {
 struct FileListView: View {
     @EnvironmentObject private var model: BrowserModel
     @FocusState.Binding var fileAreaFocused: Bool
+    let scrollStore: FileAreaScrollStore
     @StateObject private var dropState = LocalState(false)
 
     var body: some View {
@@ -50,6 +51,11 @@ struct FileListView: View {
                                     model.clearSelection()
                                 }
                         )
+                        .overlay(alignment: .topLeading) {
+                            ScrollViewAccessor { scrollStore.scrollView = $0 }
+                                .frame(width: 0, height: 0)
+                                .allowsHitTesting(false)
+                        }
                     }
                     .onChange(of: model.keyboardScrollTarget) { _, target in
                         guard let target else { return }
@@ -60,6 +66,12 @@ struct FileListView: View {
                             model.keyboardScrollTarget = nil
                         }
                     }
+                }
+                .onAppear {
+                    scrollStore.viewportRect = geometry.frame(in: .named(FileAreaCoordinateSpace.name))
+                }
+                .onChange(of: geometry.frame(in: .named(FileAreaCoordinateSpace.name))) { _, frame in
+                    scrollStore.viewportRect = frame
                 }
             }
         }

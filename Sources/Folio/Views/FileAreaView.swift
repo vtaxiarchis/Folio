@@ -6,6 +6,7 @@ struct FileAreaView: View {
     @FocusState.Binding var fileAreaFocused: Bool
     @StateObject private var marquee = MarqueeState()
     @StateObject private var frameStore = ItemFrameStore()
+    @StateObject private var scrollStore = FileAreaScrollStore()
 
     var body: some View {
         ZStack {
@@ -31,31 +32,36 @@ struct FileAreaView: View {
                     EmptyStateView()
                 }
             } else if model.viewMode == .list {
-                FileListView(fileAreaFocused: $fileAreaFocused)
+                FileListView(fileAreaFocused: $fileAreaFocused, scrollStore: scrollStore)
             } else {
-                FileIconView(fileAreaFocused: $fileAreaFocused)
+                FileIconView(fileAreaFocused: $fileAreaFocused, scrollStore: scrollStore)
             }
 
             if let rect = marquee.rect {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.accentColor.opacity(0.22),
-                                Color.accentColor.opacity(0.10),
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                let visibleRect = scrollStore.viewportRect.isEmpty
+                    ? rect
+                    : rect.intersection(scrollStore.viewportRect)
+                if !visibleRect.isNull, visibleRect.width > 0, visibleRect.height > 0 {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.accentColor.opacity(0.22),
+                                    Color.accentColor.opacity(0.10),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
                         )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 1.2)
-                    )
-                    .shadow(color: Color.accentColor.opacity(0.18), radius: 6, x: 0, y: 2)
-                    .frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY)
-                    .allowsHitTesting(false)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.9), lineWidth: 1.2)
+                        )
+                        .shadow(color: Color.accentColor.opacity(0.18), radius: 6, x: 0, y: 2)
+                        .frame(width: visibleRect.width, height: visibleRect.height)
+                        .position(x: visibleRect.midX, y: visibleRect.midY)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,6 +71,18 @@ struct FileAreaView: View {
             frameStore.frames = frames
         }
         .simultaneousGesture(marqueeGesture)
+        .task(id: marquee.isActive) {
+            guard marquee.isActive else { return }
+            while marquee.isActive {
+                do {
+                    try await Task.sleep(nanoseconds: 16_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                autoScrollDuringMarquee()
+            }
+        }
         .focusable()
         .focusEffectDisabled()
         .focused($fileAreaFocused)
@@ -189,13 +207,16 @@ struct FileAreaView: View {
             if startedOnItem { return }
 
             marquee.startPoint = start
-            marquee.isActive = true
+            marquee.lastLocation = value.location
             let modifiers = NSEvent.modifierFlags
             marquee.additive = modifiers.contains(.command) || modifiers.contains(.shift)
             marquee.baseSelection = marquee.additive ? model.selection : []
+            marquee.carriedSelection = marquee.baseSelection
+            marquee.isActive = true
         }
 
         guard marquee.isActive, let startPoint = marquee.startPoint else { return }
+        marquee.lastLocation = value.location
         let rect = Self.marqueeRect(from: startPoint, to: value.location)
         if marquee.rect != rect {
             marquee.rect = rect
@@ -213,12 +234,67 @@ struct FileAreaView: View {
     }
 
     private func applyMarqueeSelection(in rect: CGRect) {
-        let hits = frameStore.frames.filter { $0.value.intersects(rect) }.map(\.key)
-        let newSelection = marquee.baseSelection.union(hits)
+        let frames = frameStore.frames
+        let visibleURLs = Set(frames.keys)
+        let hits = frames.filter { $0.value.intersects(rect) }.map(\.key)
+        // Items that scrolled out of the lazy viewport keep their selection while the drag continues.
+        let carried = marquee.carriedSelection.subtracting(visibleURLs)
+        let newSelection = marquee.baseSelection.union(carried).union(hits)
+        marquee.carriedSelection = newSelection
         guard newSelection != model.selection else { return }
         // Anchor to the first selected item in display order so keyboard navigation continues from there.
         let anchor = model.displayedItems.first(where: { newSelection.contains($0.id) })?.id
         model.applyMarqueeSelection(newSelection, anchor: anchor)
+    }
+
+    /// Scrolls the active list/icon scroll view while the pointer sits near the top or bottom edge
+    /// of the viewport, keeping the marquee anchored to the scrolled content.
+    private func autoScrollDuringMarquee() {
+        guard marquee.isActive,
+              let startPoint = marquee.startPoint,
+              let location = marquee.lastLocation,
+              let scrollView = scrollStore.scrollView,
+              scrollView.window != nil,
+              let documentView = scrollView.documentView else { return }
+        let viewport = scrollStore.viewportRect
+        guard viewport.height > 0 else { return }
+
+        let edgeZone: CGFloat = 36
+        let maxStep: CGFloat = 20
+        let contentMove: CGFloat
+        if location.y < viewport.minY + edgeZone {
+            let depth = min(edgeZone, viewport.minY + edgeZone - location.y)
+            let intensity = max(0.12, depth / edgeZone)
+            contentMove = -maxStep * intensity
+        } else if location.y > viewport.maxY - edgeZone {
+            let depth = min(edgeZone, location.y - (viewport.maxY - edgeZone))
+            let intensity = max(0.12, depth / edgeZone)
+            contentMove = maxStep * intensity
+        } else {
+            return
+        }
+
+        let clipView = scrollView.contentView
+        let current = clipView.bounds.origin
+        let maxOriginY = max(0, documentView.frame.height - clipView.bounds.height)
+        let flipped = documentView.isFlipped
+        var newOrigin = current
+        newOrigin.y += flipped ? contentMove : -contentMove
+        newOrigin.y = max(0, min(maxOriginY, newOrigin.y))
+        let appliedMove = flipped ? (newOrigin.y - current.y) : (current.y - newOrigin.y)
+        guard abs(appliedMove) > 0.01 else { return }
+
+        clipView.scroll(to: newOrigin)
+        scrollView.reflectScrolledClipView(clipView)
+
+        // Move the anchor in viewport coordinates so the marquee covers the content it started on.
+        let adjustedStart = CGPoint(x: startPoint.x, y: startPoint.y - appliedMove)
+        marquee.startPoint = adjustedStart
+        let rect = Self.marqueeRect(from: adjustedStart, to: location)
+        if marquee.rect != rect {
+            marquee.rect = rect
+        }
+        applyMarqueeSelection(in: rect)
     }
 
     private static func marqueeRect(from start: CGPoint, to end: CGPoint) -> CGRect {

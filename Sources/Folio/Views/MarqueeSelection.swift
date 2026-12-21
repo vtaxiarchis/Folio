@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -26,17 +27,67 @@ final class ItemFrameStore: ObservableObject {
 final class MarqueeState: ObservableObject {
     /// Current selection rectangle in file-area coordinates; publishing it draws the overlay.
     @Published var rect: CGRect?
+    /// Drives the auto-scroll task while a marquee drag is in progress.
+    @Published var isActive = false
 
     var startPoint: CGPoint?
-    var isActive = false
+    var lastLocation: CGPoint?
     var additive = false
     var baseSelection: Set<URL> = []
+    /// Items selected during this drag that have scrolled out of the lazy-loaded viewport.
+    var carriedSelection: Set<URL> = []
 
     func reset() {
         rect = nil
         startPoint = nil
+        lastLocation = nil
         isActive = false
         additive = false
         baseSelection = []
+        carriedSelection = []
+    }
+}
+
+/// Holds the underlying AppKit scroll view and viewport frame for the active list/icon view.
+final class FileAreaScrollStore: ObservableObject {
+    weak var scrollView: NSScrollView?
+    var viewportRect: CGRect = .zero
+}
+
+/// Zero-size bridge placed inside a SwiftUI ScrollView's content so we can find its backing
+/// NSScrollView and scroll it continuously while marquee-dragging near an edge.
+struct ScrollViewAccessor: NSViewRepresentable {
+    let onResolve: (NSScrollView?) -> Void
+
+    func makeNSView(context: Context) -> ScrollViewResolverView {
+        let view = ScrollViewResolverView()
+        view.onResolve = onResolve
+        return view
+    }
+
+    func updateNSView(_ nsView: ScrollViewResolverView, context: Context) {
+        nsView.onResolve = onResolve
+        nsView.resolve()
+    }
+}
+
+final class ScrollViewResolverView: NSView {
+    var onResolve: ((NSScrollView?) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        resolve()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        resolve()
+    }
+
+    func resolve() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let scrollView = self.enclosingScrollView else { return }
+            self.onResolve?(scrollView)
+        }
     }
 }
