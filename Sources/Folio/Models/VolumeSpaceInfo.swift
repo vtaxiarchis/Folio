@@ -16,9 +16,13 @@ struct VolumeSpaceInfo: Equatable {
         "\(Self.formatted(availableBytes)) free"
     }
 
+    var usedBytes: Int64 {
+        max(0, totalBytes - availableBytes)
+    }
+
     var helpText: String {
-        let percent = Int((freeFraction * 100).rounded())
-        return "\(name): \(Self.formatted(availableBytes)) free of \(Self.formatted(totalBytes)) (\(percent)% free)"
+        let freePercent = Int((freeFraction * 100).rounded())
+        return "\(name): \(Self.formatted(usedBytes)) used, \(Self.formatted(availableBytes)) free of \(Self.formatted(totalBytes)) (\(freePercent)% free)"
     }
 
     private static func formatted(_ bytes: Int64) -> String {

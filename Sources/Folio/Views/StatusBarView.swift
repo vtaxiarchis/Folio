@@ -100,24 +100,27 @@ struct StatusBarView: View {
     }
 }
 
-/// Compact free-space bar for the volume currently shown in the status bar.
+/// Compact disk-usage bar for the volume shown in the status bar: the filled portion starts
+/// on the left and shows how much space the files use, leaving the remainder as free space.
 private struct VolumeSpaceBar: View {
+    /// Free-space fraction (0...1) reported by the volume.
     let fraction: Double
 
     var body: some View {
         GeometryReader { geometry in
-            let clamped = min(1, max(0, fraction))
-            let width = geometry.size.width * CGFloat(clamped)
+            let freeClamped = min(1, max(0, fraction))
+            let usedFraction = 1 - freeClamped
+            let usedWidth = geometry.size.width * CGFloat(usedFraction)
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
                     .fill(Color.primary.opacity(0.14))
                 Capsule(style: .continuous)
                     .fill(fillColor)
-                    .frame(width: clamped > 0 ? max(4, width) : 0)
+                    .frame(width: usedFraction > 0 ? max(3, usedWidth) : 0)
             }
         }
-        .accessibilityLabel("Free space")
-        .accessibilityValue("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
+        .accessibilityLabel("Disk usage")
+        .accessibilityValue("\(Int(((1 - min(1, max(0, fraction))) * 100).rounded()))% used")
     }
 
     private var fillColor: Color {
