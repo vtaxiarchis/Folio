@@ -124,8 +124,8 @@ private struct VolumeSpaceBar: View {
     }
 
     private var fillColor: Color {
-        if fraction <= 0.05 { return .red }
-        if fraction <= 0.15 { return .orange }
+        if fraction <= 0.10 { return .red }
+        if fraction <= 0.20 { return .yellow }
         return .green
     }
 }
