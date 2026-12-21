@@ -44,11 +44,11 @@ func bars(_ ctx: CGContext, clip: CGPath, bars: [(CGRect, CGColor)]) {
 func drawPlate(_ ctx: CGContext) {
     let plate = platePath()
     ctx.saveGState(); ctx.addPath(plate); ctx.clip()
-    linear(ctx, [rgb(0.20, 0.20, 0.21), rgb(0.145, 0.145, 0.155), rgb(0.070, 0.070, 0.078)], CGPoint(x: 512, y: 950), CGPoint(x: 512, y: 80))
-    linear(ctx, [rgb(1, 1, 1, 0.075), rgb(1, 1, 1, 0)], CGPoint(x: 512, y: 940), CGPoint(x: 512, y: 620))
+    linear(ctx, [rgb(1.00, 1.00, 1.00), rgb(0.94, 0.96, 0.99), rgb(0.83, 0.88, 0.95)], CGPoint(x: 512, y: 950), CGPoint(x: 512, y: 80))
+    linear(ctx, [rgb(1, 1, 1, 0.55), rgb(1, 1, 1, 0)], CGPoint(x: 512, y: 940), CGPoint(x: 512, y: 620))
     ctx.restoreGState()
     ctx.saveGState(); ctx.addPath(plate); ctx.clip()
-    let rimG = CGGradient(colorsSpace: cs, colors: [rgb(1, 1, 1, 0.20), rgb(1, 1, 1, 0.04)] as CFArray, locations: nil)!
+    let rimG = CGGradient(colorsSpace: cs, colors: [rgb(0.50, 0.56, 0.66, 0.36), rgb(0.50, 0.56, 0.66, 0.10)] as CFArray, locations: nil)!
     ctx.setStrokeColorSpace(cs)
     ctx.addPath(platePath()); ctx.setLineWidth(5); ctx.replacePathWithStrokedPath(); ctx.clip()
     ctx.drawLinearGradient(rimG, start: CGPoint(x: 512, y: 932), end: CGPoint(x: 512, y: 92), options: [])
@@ -103,15 +103,15 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         ctx.setLineJoin(.round)
         ctx.strokePath()
     } else {
-        ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 38, color: rgb(0, 0, 0, 0.42))
-        ctx.addPath(pocket); ctx.setFillColor(rgb(0.20, 0.20, 0.24, 1)); ctx.fillPath()
+        ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 38, color: rgb(0.05, 0.08, 0.14, 0.34))
+        ctx.addPath(pocket); ctx.setFillColor(rgb(0.38, 0.40, 0.47, 1)); ctx.fillPath()
         ctx.restoreGState()
         ctx.saveGState(); ctx.addPath(pocket); ctx.clip()
-        linear(ctx, [rgb(0.34, 0.34, 0.385, 1), rgb(0.22, 0.22, 0.26, 1), rgb(0.125, 0.125, 0.155, 1)], CGPoint(x: 512, y: 524), CGPoint(x: 512, y: 160))
+        linear(ctx, [rgb(0.56, 0.58, 0.66, 1), rgb(0.42, 0.44, 0.52, 1), rgb(0.29, 0.31, 0.38, 1)], CGPoint(x: 512, y: 524), CGPoint(x: 512, y: 160))
         // subtle top sheen
-        linear(ctx, [rgb(1, 1, 1, 0.10), rgb(1, 1, 1, 0)], CGPoint(x: 512, y: 508), CGPoint(x: 512, y: 390))
+        linear(ctx, [rgb(1, 1, 1, 0.16), rgb(1, 1, 1, 0)], CGPoint(x: 512, y: 508), CGPoint(x: 512, y: 390))
         // subtle bottom shade
-        linear(ctx, [rgb(0, 0, 0, 0), rgb(0, 0, 0, 0.22)], CGPoint(x: 512, y: 296), CGPoint(x: 512, y: 160))
+        linear(ctx, [rgb(0, 0, 0, 0), rgb(0, 0, 0, 0.16)], CGPoint(x: 512, y: 296), CGPoint(x: 512, y: 160))
         // soft inner shadow tucked just inside the opening lip
         let opening = pocketOpeningPath()
         for (width, alpha) in [(30.0, 0.035), (20.0, 0.055), (12.0, 0.085), (6.0, 0.12)] {
@@ -124,7 +124,7 @@ func drawPocket(_ ctx: CGContext, outlineOnly: Bool) {
         ctx.restoreGState()
         // outline
         ctx.addPath(pocket)
-        ctx.setStrokeColor(rgb(0.92, 0.92, 0.94, 0.62))
+        ctx.setStrokeColor(rgb(0.94, 0.95, 0.98, 0.78))
         ctx.setLineWidth(6)
         ctx.setLineJoin(.round)
         ctx.strokePath()
@@ -239,10 +239,11 @@ func drawStaggered(_ ctx: CGContext) {
         [CGPoint(x: x0, y: y1), CGPoint(x: x1 - fold, y: y1), CGPoint(x: x1, y: y1 - fold), CGPoint(x: x1, y: y0), CGPoint(x: x0, y: y0)],
         [38, 12, 12, 38, 38]
     )
-    ctx.saveGState(); ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 30, color: rgb(0, 0, 0, 0.44)); ctx.addPath(cPath); ctx.setFillColor(rgb(0.94, 0.94, 0.95, 1)); ctx.fillPath(); ctx.restoreGState()
+    ctx.saveGState(); ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 32, color: rgb(0.10, 0.16, 0.26, 0.38)); ctx.addPath(cPath); ctx.setFillColor(rgb(0.97, 0.97, 0.98, 1)); ctx.fillPath(); ctx.restoreGState()
     ctx.saveGState(); ctx.addPath(cPath); ctx.clip()
-    linear(ctx, [rgb(0.98, 0.98, 0.99, 1), rgb(0.87, 0.875, 0.895, 1), rgb(0.74, 0.745, 0.77, 1)], CGPoint(x: 512, y: y1), CGPoint(x: 512, y: y0))
+    linear(ctx, [rgb(0.99, 0.99, 1.00, 1), rgb(0.90, 0.915, 0.94, 1), rgb(0.80, 0.82, 0.86, 1)], CGPoint(x: 512, y: y1), CGPoint(x: 512, y: y0))
     ctx.restoreGState()
+    ctx.addPath(cPath); ctx.setStrokeColor(rgb(0.66, 0.72, 0.80, 0.85)); ctx.setLineWidth(4); ctx.setLineJoin(.round); ctx.strokePath()
     bars(ctx, clip: cPath, bars: [
         (CGRect(x: 428, y: 582, width: 168, height: 18), rgb(0.20, 0.20, 0.22, 0.15)),
         (CGRect(x: 450, y: 542, width: 124, height: 18), rgb(0.20, 0.20, 0.22, 0.12)),
