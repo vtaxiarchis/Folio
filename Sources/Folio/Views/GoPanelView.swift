@@ -4,6 +4,7 @@ import SwiftUI
 /// quick location tiles and a recent-folders list.
 struct GoPanelView: View {
     @EnvironmentObject private var model: BrowserModel
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var pathFieldFocused: Bool
 
     private var recentURLs: [URL] {
@@ -15,7 +16,15 @@ struct GoPanelView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        panelContent
+            .onAppear {
+                DispatchQueue.main.async { pathFieldFocused = true }
+            }
+    }
+
+    @ViewBuilder
+    private var panelContent: some View {
+        let content = VStack(alignment: .leading, spacing: 14) {
             header
             goToFolderField
 
@@ -28,8 +37,16 @@ struct GoPanelView: View {
         }
         .padding(16)
         .frame(width: 378)
-        .onAppear {
-            DispatchQueue.main.async { pathFieldFocused = true }
+
+        if colorScheme == .dark {
+            // The system popover material renders as a washed-out mid-grey in
+            // dark mode. Use an explicit dark surface so the panel stays dark
+            // and matches the rest of the window.
+            content
+                .background(GoPanelDarkSurface())
+                .presentationBackground { GoPanelDarkSurface() }
+        } else {
+            content
         }
     }
 
@@ -305,5 +322,20 @@ private struct GoPanelRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hoverState.value = $0 }
+    }
+}
+
+/// Dark-mode surface for the Go popover (the default popover material is too
+/// light against Folio's dark window).
+private struct GoPanelDarkSurface: View {
+    var body: some View {
+        ZStack {
+            Color(nsColor: NSColor(srgbRed: 0.125, green: 0.125, blue: 0.135, alpha: 1))
+            LinearGradient(
+                colors: [Color.white.opacity(0.045), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
     }
 }
