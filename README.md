@@ -54,10 +54,10 @@ A modern, native macOS file browser — an early vertical slice of a “better F
 - **Get Info (⌘I)** — detailed panel with icon, kind, size, path, created/modified dates, owner, group, POSIX permissions, access flags, symlink destination, and for folders a recursive size/file/folder summary computed off the main thread.
 - **Open With & Open in Terminal** — context-menu **Open With ▸** submenu lists the default app and other apps that can open the item; folders can be opened directly in Terminal. Sidebar folders have the same options.
 - **Select All (`⌘A`) and type-select** — select all visible items, or just start typing a file name to jump to it; repeating the same letter cycles through matching names.
-- **Rubber-band (marquee) selection** — drag a selection rectangle starting in the empty space of the list or icon view to select every row/icon it touches, with a live highlight rectangle. Hold `⌘` or `⇧` while starting the drag to add to the current selection. Dragging that starts on an item still drags that item instead. Clicking empty space clears the selection.
+- **Rubber-band (marquee) selection** — drag a selection rectangle starting in the empty space of the list or icon view to select every row/icon it touches, with a live highlight rectangle. Dragging near or past the top or bottom edge auto-scrolls the viewport and keeps selecting items as they scroll into the marquee (including items that scroll out of the lazy-loaded viewport). Hold `⌘` or `⇧` while starting the drag to add to the current selection. Dragging that starts on an item still drags that item instead. Clicking empty space clears the selection.
 - **Right-click context menus throughout the interface** — files/folders (Open, Open With ▸, Open in Terminal, Quick Look, Get Info, Cut, Copy, Paste Into Folder, Rename, Duplicate, Copy Path, Show in Enclosing Folder, Reveal in Finder, Move to Trash), empty space in list/icon views and empty folders (New Folder, Paste, Move Items Here, Sort By, View, Refresh, Copy Folder Path, Reveal in Finder, Enable Full Disk Access), sidebar locations (Open, Open in Terminal, Get Info, Paste Into Folder, Copy Path, Reveal in Finder), sidebar background (Go to Home, Go to Folder…, Refresh), breadcrumb folders (Open, Enclosing Folder, Copy Path, Reveal in Finder) and the status bar (Copy Folder Path, Refresh, Show Hidden Files).
 - **Drag & drop** — drag files/folders out to other apps; drop files onto a folder row/cell, any folder in the breadcrumb path above (so you can drag items up to an ancestor folder), any sidebar location, or the blank file-area/window background to move them there. **Multi-selection drag:** when several items are selected, dragging any one of them drags the whole selection together (a native AppKit dragging session with one file URL per selected item). Hold **Option** while dropping to copy instead of move. The drop target highlights while hovering. On name collisions Folio asks **Replace / Keep Both / Skip** (Keep Both appends a counter like ` 2`).
-- **Conflict resolution & operation progress** — copying, moving, pasting, dropping, duplicating and moving to Trash run off the main thread with a floating progress card (current file name, percentage bar, bytes copied and item count) that appears for operations lasting more than a moment. Name collisions show a **Replace / Keep Both / Skip** dialog with an **Apply this choice to all remaining conflicts** checkbox. Folder copies use `copyfile` with cumulative byte progress while preserving metadata, xattrs, ACLs and symlinks; cross-volume moves copy with progress and then remove the source.
+- **Conflict resolution, operation progress & cancel** — copying, moving, pasting, dropping, duplicating and moving to Trash run off the main thread with a floating progress card (current file name, percentage bar, bytes copied and item count) that appears for operations lasting more than a moment. A **Cancel** button stops the operation, removes any partially copied item, and keeps already completed items undoable. Name collisions show a **Replace / Keep Both / Skip** dialog with an **Apply this choice to all remaining conflicts** checkbox. Folder copies use `copyfile` with cumulative byte progress while preserving metadata, xattrs, ACLs and symlinks; cross-volume moves copy with progress and then remove the source.
 - **Quick Look** — press Space on selected items to preview them with the system Quick Look panel (`⌘Y` also works).
 - **Live updates** — the current directory is watched, so changes made elsewhere appear automatically.
 - **Hidden files toggle** (`⇧⌘.`), persisted view mode, sort order and last visited folder.
@@ -157,7 +157,7 @@ Sources/
     Models/BrowserModel.swift  ObservableObject driving navigation, selection, search, operations, permissions
     Services/DirectoryWatcher.swift   DispatchSource-based folder watching
     Services/QuickLookCoordinator.swift  QLPreviewPanel data source/delegate
-    Views/                 ContentView, sidebar, toolbar, breadcrumb, list/icon/column views, permission popup, menus
+    Views/                 ContentView, sidebar, toolbar, breadcrumb, list/icon/column/gallery views, permission popup, menus
     Utilities/             IconProvider (icons + QL thumbnails), formatters, LocalState
 Tests/FolioCoreTests/   Executable checks for FolioCore
 Resources/Info.plist       App bundle metadata
@@ -178,11 +178,14 @@ scripts/make-icon.swift    Renders the icon with CoreGraphics; make-icon.sh wrap
 
 - No split panes yet (tabs and multiple windows are supported).
 - Dropping a multi-selection that mixes movable items with read-only system items can partially complete before reporting an error.
-- File operations don’t have a Cancel button once started yet. Undo/redo history is in-memory for the current session (up to 50 operations each way).
-- Rubber-band selection works within the visible viewport; it doesn’t auto-scroll yet when dragging past the top or bottom edge of a long list.
+- Undo/redo history is in-memory for the current session (up to 50 operations each way).
 - Search is a recursive name match, not Spotlight-backed content search; results are capped at 300. Root searches focus on user folders and applications to stay fast.
 - Categories/tags and custom sidebar editing are not implemented yet.
 - Not sandboxed or notarized; intended for local use.
+
+## License
+
+[MIT](LICENSE) © 2026 Vaios Taxiarchis
 
 ## Name
 
