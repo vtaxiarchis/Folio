@@ -171,7 +171,7 @@ private struct SidebarRow: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.vertical, 3)
+                .padding(.vertical, 6)
                 .padding(.leading, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -184,9 +184,9 @@ private struct SidebarRow: View {
                 } label: {
                     Image(systemName: "eject")
                         .font(.system(size: 11, weight: .semibold))
-                        // 20×22 inside a 22 pt row leaves the same ~5.5 pt visual margin
+                        // 22×28 inside a 28 pt row leaves the same ~8.5 pt visual margin
                         // above, below and to the right of the glyph.
-                        .frame(width: 20, height: 22)
+                        .frame(width: 22, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -195,7 +195,7 @@ private struct SidebarRow: View {
             }
         }
         // The row highlight wraps the edge eject button with an even right inset.
-        .padding(.trailing, location.isEjectable ? 1 : 6)
+        .padding(.trailing, location.isEjectable ? 3 : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -218,7 +218,7 @@ private struct SidebarRow: View {
         .contextMenu {
             SidebarLocationContextMenu(location: location, open: action)
         }
-        .listRowInsets(EdgeInsets(top: 1, leading: 2, bottom: 1, trailing: 2))
+        .listRowInsets(EdgeInsets(top: 0, leading: 2, bottom: 0, trailing: 2))
         .listRowSeparator(.hidden)
     }
 
